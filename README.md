@@ -3,6 +3,10 @@
 First-person VR rally racing for the Valve Steam Frame. Sit in the car, grab the wheel, shift by hand, race five AI
 drivers. Also runs on a flat screen with a keyboard.
 
+**[Download the latest Steam Frame build](https://github.com/JaakkoLipp/vibe-of-rally/releases/latest/download/vibe-of-rally-steam-frame.zip)**
+or the [Linux PC build](https://github.com/JaakkoLipp/vibe-of-rally/releases/latest/download/vibe-of-rally-linux-pc.zip).
+GitHub makes both from every change to `main`. With a downloaded build, unzip it and do only steps 3 and 5.
+
 ## Set up
 
 1. Install [Godot 4.8](https://godotengine.org/download) and its export templates (Editor > Manage Export Templates).
@@ -10,7 +14,7 @@ drivers. Also runs on a flat screen with a keyboard.
 3. On the Steam Frame, turn on Developer Mode and pair it with the
    [SteamOS Devkit Client](https://partner.steamgames.com/doc/steamhardware/steamframe/loadgames) on your PC.
 4. In Godot, export the preset **Steam Frame (Linux ARM64)**, or run `tools/export_frame.sh`.
-5. In the Devkit Client, choose Title Upload: folder `build/steam_frame`, start command `vibe_of_rally.arm64`,
+5. In the Devkit Client, choose Title Upload: folder `build/steam_frame` (or the unzipped download), start command `vibe_of_rally.arm64`,
    runtime Steam Linux Runtime 3.0 ARM64. Press Start.
 
 ## Controls
