@@ -44,7 +44,7 @@ func _go() -> void:
 	while game._busy or not game.menu.is_open:
 		await process_frame
 	game.menu.chosen.emit(&"start", null)
-	while game.race.time < 12.0:
+	while game.world.race.time < 12.0:
 		await physics_frame
 	await _measure("everything")
 	_off(CarAudio)
@@ -62,7 +62,7 @@ func _go() -> void:
 	_off(Race)
 	await _measure("- race control and AI")
 	_off(Car)
-	for car: Car in game.cars:
+	for car: Car in game.world.cars:
 		car.freeze = true
 	await _measure("- car simulation (engine only left)")
 	quit()

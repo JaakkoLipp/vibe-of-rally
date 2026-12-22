@@ -11,6 +11,8 @@ var _body: Label3D
 ## Table columns: place, name, time.
 var _columns: Array[Label3D] = []
 var _back: MeshInstance3D
+## Behind the player's own row.
+var _band: MeshInstance3D
 var _left := 0.0
 
 
@@ -20,6 +22,8 @@ func _init() -> void:
 	visible = false
 	_back = GameMenu.panel_quad(Vector2.ONE, GameMenu.PANEL, 10)
 	add_child(_back)
+	_band = GameMenu.panel_quad(Vector2.ONE, GameMenu.BAND, 11)
+	add_child(_band)
 	_title = GameMenu.panel_label(TITLE, GameMenu.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	_body = GameMenu.panel_label(LINE, GameMenu.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	for align: HorizontalAlignment in [HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_LEFT, HORIZONTAL_ALIGNMENT_RIGHT]:
@@ -35,22 +39,24 @@ func _init() -> void:
 
 
 ## seconds 0 = until hide_text().
-func show_text(title: String, body := "", seconds := 0.0) -> void:
+func show_text(title: String, body := "", seconds := 0.0, colour := GameMenu.TEXT) -> void:
 	_title.text = title
+	_title.modulate = colour
 	_body.text = body
 	# Loose text over the scenery needs an outline.
 	_title.outline_size = 14
 	_body.outline_size = 14
 	_body.position.y = -0.06
 	_back.visible = false
+	_band.visible = false
 	for column in _columns:
 		column.visible = false
 	_left = seconds
 	visible = true
 
 
-## Rows of [place, name, time] on a dark panel, with a line under them.
-func show_table(title: String, rows: Array[PackedStringArray], foot: String) -> void:
+## Rows of [place, name, time] on a dark panel, with a line under them. `own` is the name to highlight.
+func show_table(title: String, rows: Array[PackedStringArray], foot: String, own := "You") -> void:
 	show_text(title, foot)
 	_title.outline_size = 0
 	_body.outline_size = 0
@@ -69,6 +75,12 @@ func show_table(title: String, rows: Array[PackedStringArray], foot: String) -> 
 	(_back.mesh as QuadMesh).size = Vector2(TABLE_WIDTH, top - bottom)
 	_back.position = Vector3(0.0, (top + bottom) * 0.5, -0.002)
 	_back.visible = true
+	for i in rows.size():
+		if rows[i][1] == own:
+			var row := height / rows.size()
+			(_band.mesh as QuadMesh).size = Vector2(TABLE_WIDTH - 0.03, row)
+			_band.position = Vector3(0.0, -0.07 - (i + 0.5) * row, -0.001)
+			_band.visible = true
 
 
 func hide_text() -> void:

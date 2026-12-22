@@ -8,6 +8,8 @@ signal go
 signal car_finished(i: int)
 ## Car i came back to the road further along than it drove, and was put back where it left.
 signal cut(i: int)
+## Car i drove into the sea.
+signal splash(i: int)
 signal over
 
 enum State { GRID, COUNTDOWN, RACING, FINISHED }
@@ -19,6 +21,8 @@ const MARK := 10.0
 const FLIPPED_TIME := 2.5
 const STALLED_TIME := 7.0
 const FAR := 45.0
+## Deeper in the sea than this, metres, a car is fished out.
+const WADE := 0.5
 ## This close to the road edge still counts as the track.
 const VERGE := 5.0
 
@@ -228,6 +232,9 @@ func _follow(i: int, dt: float) -> void:
 			_stall_at[i] = timer.progress
 			_stall[i] = 0.0
 		stranded = stranded or _stall[i] > STALLED_TIME
+	if car.global_position.y < track.sea - WADE:
+		splash.emit(i)
+		stranded = true
 	if stranded:
 		rescue(i)
 

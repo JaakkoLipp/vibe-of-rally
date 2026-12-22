@@ -24,6 +24,8 @@ var brake_node: MeshInstance3D
 ## Throttle, brake, clutch.
 var pedals: Array[Node3D] = []
 var board: Label3D
+## Where the pace sign stands: on the dash, facing the driver.
+var sign_frame := Transform3D.IDENTITY
 var gear_label: Label3D
 
 var _needles := {}
@@ -131,6 +133,7 @@ func setup(for_car: Car, with_controls: CockpitControls, livery: int) -> void:
 		node.visible = false
 		_lamps[name] = node
 
+	sign_frame = parts.sign_frame
 	board = _label(parts.board_frame, 0.0165, Palette.colour("screen_ink", 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 	board.line_spacing = 2.0
 	if not _board_lines.is_empty():

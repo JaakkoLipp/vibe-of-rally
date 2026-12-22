@@ -58,13 +58,30 @@ func test_menu_reaches_every_row_and_reports() -> void:
 	var got: Array = []
 	menu.chosen.connect(func(a: StringName, v: Variant) -> void: got.append([a, v]))
 	menu.open(GameMenu.Kind.MAIN)
-	check(menu.row_ids()[menu.selected] == &"start", "main page starts on Start")
+	check(menu.row_ids()[menu.selected] == &"school", "a new player is offered the school")
 	menu.activate()
-	check(got.back() == [&"start", null], "start is reported")
+	check(got.back() == [&"school", null] and Settings.mode == Settings.Mode.SCHOOL, "school is reported")
+	Settings.school_done = true
+	menu.open(GameMenu.Kind.MAIN)
+	check(menu.row_ids()[menu.selected] == &"race", "later the race comes first")
 	var seen := _walk(menu)
-	for id in [&"mode", &"car_id", &"winter", &"level", &"start", &"options", &"quit"]:
+	for id in [&"race", &"cup", &"trial", &"school", &"pad", &"options", &"quit"]:
 		check(seen.has(id), "main row %s reachable" % id)
 
+	# Every kind of drive has its page, starts in its mode, and B leads back to its row.
+	for id: StringName in GameMenu.SETUP:
+		_select(menu, id)
+		menu.activate()
+		check(menu.page == GameMenu.SETUP[id][0], "%s has a page" % id)
+		check(menu.row_ids()[menu.selected] == &"start", "%s page starts on Start" % id)
+		menu.activate()
+		check(got.back() == [&"start", null] and Settings.mode == GameMenu.SETUP[id][1], "%s starts" % id)
+		check(_walk(menu).has(&"back"), "%s has a way back" % id)
+		menu.back()
+		check(menu.page == GameMenu.Page.MAIN and menu.row_ids()[menu.selected] == id, "B goes back to %s" % id)
+
+	_select(menu, &"race")
+	menu.activate()
 	_select(menu, &"winter")
 	menu.navigate(Vector2i(1, 0))
 	check(got.back() == [&"winter", true] and Settings.winter, "right changes the season")
@@ -73,15 +90,24 @@ func test_menu_reaches_every_row_and_reports() -> void:
 	_select(menu, &"level")
 	menu.activate()
 	check(got.back() == [&"level", 2], "A steps a value")
-	_select(menu, &"mode")
-	menu.navigate(Vector2i(-1, 0))
-	check(got.back() == [&"mode", Settings.Mode.TEST_PAD], "values wrap")
+	menu.activate()
+	check(got.back() == [&"level", 0], "values wrap")
+	_select(menu, &"track_id")
+	menu.navigate(Vector2i(1, 0))
+	check(got.back()[0] == &"track_id" and Settings.track_ids().has(got.back()[1]), "the track changes")
+	menu.back()
+
+	menu.cup_saved = true
+	_select(menu, &"cup")
+	menu.activate()
+	check(menu.row_ids()[menu.selected] == &"continue_cup", "a saved cup can go on")
+	menu.back()
 
 	_select(menu, &"options")
 	menu.activate()
 	check(menu.page == GameMenu.Page.OPTIONS, "options opens")
-	var wanted := {&"grip_toggle": true, &"auto_clutch": true, &"steering_range": 720, &"refresh_rate": 90,
-			&"image_mode": 1, &"readout": true, &"volume": 0.9}
+	var wanted := {&"grip_toggle": true, &"auto_gears": true, &"auto_clutch": true, &"steering_range": 720,
+			&"refresh_rate": 90, &"image_mode": 1, &"readout": true, &"volume": 0.9, &"music": 0.7}
 	for id in wanted:
 		_select(menu, id)
 		menu.navigate(Vector2i(1, 0))
@@ -91,6 +117,7 @@ func test_menu_reaches_every_row_and_reports() -> void:
 	menu.activate()
 	check(menu.page == GameMenu.Page.MAIN and menu.row_ids()[menu.selected] == &"options", "back returns")
 
+	Settings.mode = Settings.Mode.RACE
 	menu.open(GameMenu.Kind.PAUSE)
 	for id in [&"resume", &"back_on_road", &"restart", &"main_menu", &"quit"]:
 		_select(menu, id)

@@ -17,6 +17,7 @@ var dials := {}
 ## name -> {frame, size, colour}
 var lamps := {}
 var board_frame := Transform3D.IDENTITY
+var sign_frame := Transform3D.IDENTITY
 var gear_frame := Transform3D.IDENTITY
 
 var b: MeshBuilder
@@ -551,9 +552,15 @@ func _race_cluster() -> void:
 	_board(Vector3(wheel.x + 0.29, sill + 0.036, dash - 0.055), &"carbon", &"alu")
 
 
-## Timing display on top of the dash.
+## Timing display on top of the dash. The place nearest the road is for the pace sign, just clear of the wheel rim,
+## so the display stands one place further over.
 func _board(at: Vector3, shell: StringName, rim: StringName) -> void:
-	var frame := _facing(at, 0.9)
+	var near := _facing(at, 0.9)
+	sign_frame = near * Transform3D(Basis.IDENTITY, Vector3(0.012, 0.014, 0.0))
+	b.xf = near
+	_col(shell, 0.3, 0.7)
+	_box(Vector3(0.03, 0.05, 0.02), Vector3(0.012, -0.05, -0.022), 0.004)
+	var frame := _facing(at + Vector3(0.184, 0.0, 0.012), 0.9)
 	b.xf = frame
 	_col(shell, 0.4)
 	_box(Vector3(0.138, 0.078, 0.032), Vector3(0.0, 0.0, -0.018), 0.008)

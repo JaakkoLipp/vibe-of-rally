@@ -38,20 +38,20 @@ func _go() -> void:
 		await process_frame
 	await _snap("menu")
 	game.menu.close()
-	if game.track == null:
+	if game.world.track == null:
 		await _snap("pad")
 		quit()
 		return
-	var me: Car = game.cars[0]
+	var me: Car = game.world.cars[0]
 	await _snap("grid")
 	# Put the field round each point, player last, and take the picture from the seat and from behind.
 	for k in range(3, a.size()):
-		var at: float = float(a[k]) * game.track.length
+		var at: float = float(a[k]) * game.world.track.length
 		for i in 6:
-			game.cars[i].reset_to(game.track.pose(at + (0.0 if i == 0 else 9.0 * i), (0.0 if i == 0 else (i % 2 * 3.0 - 1.5))))
-		game.player.rig.camera.make_current()
+			game.world.cars[i].reset_to(game.world.track.pose(at + (0.0 if i == 0 else 9.0 * i), (0.0 if i == 0 else (i % 2 * 3.0 - 1.5))))
+		game.world.player.rig.camera.make_current()
 		await _snap("%s_seat" % a[k])
-		game._on_view(true)
+		game.world.show_outside(true)
 		var view := Camera3D.new()
 		view.fov = 60
 		root.add_child(view)
@@ -61,5 +61,5 @@ func _go() -> void:
 		view.make_current()
 		await _snap("%s_chase" % a[k])
 		view.queue_free()
-		game._on_view(false)
+		game.world.show_outside(false)
 	quit()

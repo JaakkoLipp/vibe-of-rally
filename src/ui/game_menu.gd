@@ -7,11 +7,17 @@ extends Node3D
 signal chosen(action: StringName, value: Variant)
 
 enum Kind { MAIN, PAUSE }
-enum Page { MAIN, PAUSE, OPTIONS }
+enum Page { MAIN, PAUSE, OPTIONS, RACE, CUP, TRIAL, PAD }
 
 const WIDTH := 0.92
 const ROW := 0.068
-const ROWS := 9
+const ROWS := 10
+const TITLES := ["Vibe of Rally", "Paused", "Options", "Race", "Cup", "Time trial", "Test pad"]
+## Pages under the main page, by the row that opens them, and the mode they start.
+const SETUP := {
+	&"race": [Page.RACE, Settings.Mode.RACE], &"cup": [Page.CUP, Settings.Mode.CUP],
+	&"trial": [Page.TRIAL, Settings.Mode.TIME_TRIAL], &"pad": [Page.PAD, Settings.Mode.TEST_PAD],
+}
 const PANEL := Color(0.055, 0.065, 0.085, 0.97)
 const BAND := Color(0.80, 0.19, 0.10, 0.99)
 const MARK := Color(1.0, 0.76, 0.18, 0.99)
@@ -25,11 +31,20 @@ const REPEAT_NEXT := 0.14
 var is_open := false
 var page := Page.MAIN
 var selected := 0
+## Called with the page, returns the line above the help: records, medal times. Set by the game.
+var info: Callable
+## A cup is waiting to be continued.
+var cup_saved := false
 
 var _kind := Kind.MAIN
 var _rows: Array[Dictionary] = []
 var _cars: Array[StringName] = []
 var _car_titles: PackedStringArray = []
+var _car_blurbs: PackedStringArray = []
+var _tracks: Array[StringName] = []
+var _track_titles: PackedStringArray = []
+var _track_blurbs: PackedStringArray = []
+var _note: Label3D
 var _title: Label3D
 var _help: Label3D
 var _names: Array[Label3D] = []
@@ -57,8 +72,10 @@ func _init() -> void:
 	_help = panel_label(0.031, DIM, HORIZONTAL_ALIGNMENT_CENTER)
 	_help.width = (WIDTH - 0.08) / _help.pixel_size
 	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note = panel_label(0.034, MARK, HORIZONTAL_ALIGNMENT_CENTER)
 	add_child(_title)
 	add_child(_help)
+	add_child(_note)
 	for i in ROWS:
 		var name_label := panel_label(0.043, TEXT, HORIZONTAL_ALIGNMENT_LEFT)
 		var value_label := panel_label(0.043, TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -72,9 +89,18 @@ func open(kind: Kind) -> void:
 	_kind = kind
 	_cars = Settings.car_ids()
 	_car_titles.clear()
+	_car_blurbs.clear()
 	for id in _cars:
 		var spec := load("%s/%s.tres" % [Settings.CAR_DIR, id]) as CarSpec
 		_car_titles.append(spec.title if spec != null and spec.title != "" else String(id).capitalize())
+		_car_blurbs.append(spec.blurb if spec != null else "")
+	_tracks = Settings.track_ids()
+	_track_titles.clear()
+	_track_blurbs.clear()
+	for id in _tracks:
+		var def := load("%s/%s.tres" % [Settings.TRACK_DIR, id]) as TrackDef
+		_track_titles.append(def.title if def != null and def.title != "" else String(id).capitalize())
+		_track_blurbs.append(def.blurb if def != null else "")
 	is_open = true
 	visible = true
 	# A stick already pushed (the clutch) must be let go before it moves the cursor.
@@ -109,13 +135,19 @@ func activate() -> void:
 		_change(1)
 		return
 	var id: StringName = row["id"]
+	if SETUP.has(id):
+		Settings.mode = SETUP[id][1]
+		_show_page(SETUP[id][0])
+		return
 	match id:
 		&"options":
 			_show_page(Page.OPTIONS)
 		&"back":
 			back()
 		_:
-			if id == &"start":
+			if id == &"school":
+				Settings.mode = Settings.Mode.SCHOOL
+			if id == &"start" or id == &"school":
 				Settings.save_file()
 			chosen.emit(id, null)
 
@@ -132,6 +164,14 @@ func back() -> void:
 		_refresh()
 	elif page == Page.PAUSE:
 		chosen.emit(&"resume", null)
+	else:
+		for id: StringName in SETUP:
+			if SETUP[id][0] == page:
+				Settings.save_file()
+				_show_page(Page.MAIN)
+				selected = _row_index(id)
+				_refresh()
+				break
 
 
 ## Feed the thumbstick every frame (OpenXR: y up is positive).
@@ -201,35 +241,49 @@ func _change(step: int) -> void:
 
 func _option_index(id: StringName, options: Array) -> int:
 	var now: Variant = Settings.get_value(id)
-	if id != &"volume":
+	if id != &"volume" and id != &"music":
 		return maxi(options.find(now), 0)
 	return clampi(roundi(float(now) * 10.0), 0, 10)
 
 
 func _show_page(which: Page) -> void:
 	page = which
+	var mode := Settings.mode
 	match which:
 		Page.MAIN:
 			_rows = [
-				_option(&"mode", "Mode", [0, 1, 2], ["Race", "Time trial", "Test pad"],
-						"Race five drivers, chase your own lap time, or play on open tarmac."),
-				_option(&"car_id", "Car", _cars, _car_titles, "The car you drive."),
-				_option(&"winter", "Season", [false, true], ["Summer", "Winter"],
-						"Winter covers the same road in snow."),
-				_option(&"level", "Skill", [0, 1, 2], ["Easy", "Medium", "Hard"], "How fast the other drivers are."),
-				_button(&"start", "Start", "Get in and go."),
+				_button(&"race", "Race", "Five opponents, four laps, you start last."),
+				_button(&"cup", "Cup", "Four races on all tracks, points for every finish."),
+				_button(&"trial", "Time trial", "You, the road and the ghost of your best lap."),
+				_button(&"school", "Driving school", "Wheel, clutch and lever, one step at a time."),
+				_button(&"pad", "Test pad", "Open tarmac to play on. Nothing to hit but cones."),
 				_button(&"options", "Options", "Controls, picture and sound."),
 				_button(&"quit", "Quit", "Leave the game."),
 			]
+		Page.RACE:
+			_rows = [_track_row(), _season_row(), _car_row(), _level_row(), _button(&"start", "Start", "To the grid."), _back_row()]
+		Page.CUP:
+			_rows = [_car_row(), _level_row(), _button(&"start", "New cup", "Four races. The best total wins.")]
+			if cup_saved:
+				_rows.push_front(_button(&"continue_cup", "Continue cup", "On to the next race."))
+			_rows.append(_back_row())
+		Page.TRIAL:
+			_rows = [_track_row(), _season_row(), _car_row(),
+				_option(&"ghost", "Ghost", [true, false], ["On", "Off"], "Your best lap drives with you as a pale car."),
+				_button(&"start", "Start", "As many laps as you like."), _back_row()]
+		Page.PAD:
+			_rows = [_car_row(), _season_row(), _button(&"start", "Start", "Onto the pad."), _back_row()]
 		Page.PAUSE:
 			_rows = [
 				_button(&"resume", "Resume", "Back to driving."),
 				_button(&"back_on_road", "Back on the road", "Stuck or upside down: put the car on the road."),
 				_button(&"restart", "Restart", "Start again from the grid."),
 				_button(&"options", "Options", "Controls, picture and sound."),
-				_button(&"main_menu", "Main menu", "Change car, season or mode."),
+				_button(&"main_menu", "Main menu", "Leave this drive."),
 				_button(&"quit", "Quit", "Leave the game."),
 			]
+			if mode == Settings.Mode.TEST_PAD or mode == Settings.Mode.SCHOOL:
+				_rows.remove_at(1)
 		Page.OPTIONS:
 			var volumes := []
 			var percents := []
@@ -239,6 +293,8 @@ func _show_page(which: Page) -> void:
 			_rows = [
 				_option(&"grip_toggle", "Grip", [false, true], ["Hold", "Toggle"],
 						"Hold the grip button to hang on, or press once to grab and again to let go."),
+				_option(&"auto_gears", "Gears", [false, true], ["Manual", "Automatic"],
+						"Automatic changes gear for you, clutch included. Hold the brake to reverse."),
 				_option(&"auto_clutch", "Clutch", [false, true], ["Manual", "Automatic"],
 						"Manual: push the left stick down for the clutch."),
 				_option(&"steering_range", "Steering", Settings.STEERING_RANGES,
@@ -250,11 +306,36 @@ func _show_page(which: Page) -> void:
 						"MSAA: clean edges. Foveated: faster, softer away from where you look."),
 				_option(&"readout", "Readout", [false, true], ["Off", "On"], "Show frame times."),
 				_option(&"volume", "Volume", volumes, percents, "Loudness of everything."),
+				_option(&"music", "Music", volumes, percents, "Loudness of the music."),
 				_button(&"back", "Back", "Keep these and go back."),
 			]
-	_title.text = ["Vibe of Rally", "Paused", "Options"][which]
-	selected = _row_index(&"start") if which == Page.MAIN else 0
+	_title.text = TITLES[which]
+	selected = 0
+	if which == Page.MAIN:
+		selected = _row_index(&"race" if Settings.school_done else &"school")
+	elif row_ids().has(&"start"):
+		selected = _row_index(&"continue_cup") if row_ids().has(&"continue_cup") else _row_index(&"start")
 	_refresh()
+
+
+func _track_row() -> Dictionary:
+	return _option(&"track_id", "Track", _tracks, _track_titles, "", _track_blurbs)
+
+
+func _season_row() -> Dictionary:
+	return _option(&"winter", "Season", [false, true], ["Summer", "Winter"], "Winter covers the same road in snow.")
+
+
+func _car_row() -> Dictionary:
+	return _option(&"car_id", "Car", _cars, _car_titles, "", _car_blurbs)
+
+
+func _level_row() -> Dictionary:
+	return _option(&"level", "Skill", [0, 1, 2], ["Easy", "Medium", "Hard"], "How fast the other drivers are.")
+
+
+func _back_row() -> Dictionary:
+	return _button(&"back", "Back", "To the main menu.")
 
 
 func _row_index(id: StringName) -> int:
@@ -265,13 +346,15 @@ func _button(id: StringName, text: String, help: String) -> Dictionary:
 	return {"id": id, "text": text, "help": help}
 
 
-func _option(id: StringName, text: String, options: Array, labels: Array, help: String) -> Dictionary:
-	return {"id": id, "text": text, "help": help, "options": options, "labels": labels}
+## helps: one line per option instead of the same help for all.
+func _option(id: StringName, text: String, options: Array, labels: Array, help: String, helps := []) -> Dictionary:
+	return {"id": id, "text": text, "help": help, "options": options, "labels": labels, "helps": helps}
 
 
 func _refresh() -> void:
 	var count := _rows.size()
-	var height := 0.135 + count * ROW + 0.135
+	var note: String = info.call(page) if info.is_valid() else ""
+	var height := 0.135 + count * ROW + 0.135 + (0.05 if note != "" else 0.0)
 	var top := height * 0.5
 	(_back.mesh as QuadMesh).size.y = height
 	_band.position = Vector3(0.0, top - 0.0575, 0.001)
@@ -302,8 +385,13 @@ func _refresh() -> void:
 		_values[i].modulate = INK if on else TEXT
 		if on:
 			_mark.position = Vector3(0.0, y, 0.002)
-	_help.text = _rows[selected]["help"]
+	var now := _rows[selected]
+	_help.text = now["help"]
+	if now.has("options") and not now["helps"].is_empty():
+		_help.text = now["helps"][_option_index(now["id"], now["options"])]
 	_help.position = Vector3(0.0, -top + 0.062, 0.004)
+	_note.text = note
+	_note.position = Vector3(0.0, -top + 0.145, 0.004)
 
 
 ## A distance-field copy of the built-in font: edges stay sharp at any distance and angle.

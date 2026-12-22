@@ -292,6 +292,25 @@ func test_short_cut_goes_back() -> void:
 	await _clear()
 
 
+func test_out_of_the_sea() -> void:
+	_build(false, 1, 4, 0)
+	var wet := [0]
+	race.splash.connect(func(_i: int) -> void: wet[0] += 1)
+	await _start()
+	var car := cars[0]
+	await _tow(car, track.point(30.0, 0.0))
+	track.sea = car.global_position.y - 0.3
+	await ticks(10)
+	check(wet[0] == 0, "a puddle is fine")
+	track.sea = car.global_position.y + 2.0
+	await ticks(1)
+	track.sea = -INF
+	await ticks(5)
+	check(wet[0] == 1 and race.rescues[0] == 1, "deep water is not (%d)" % wet[0])
+	near(track.locate(car.global_position).y, 0.0, 3.0, "back on the road")
+	await _clear()
+
+
 func test_endless() -> void:
 	_build(false, 1, 0)
 	await _start()
