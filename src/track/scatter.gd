@@ -25,6 +25,20 @@ const PROFILES := {
 	Kind.BUSH_RUST: [0.0, 0.6, 0.4, 0.8, 0.85, 0.15],
 	Kind.ROCK: [0.0, 1.0, 0.45, 0.8, 0.8, 0.15],
 }
+## Looks with other plants cast other shadows. Kinds keep their slots: in the coast look PINE and GOLD are
+## wind-bent pines and RUST a flowering shrub; in the canyon PINE is a bare tree, GOLD a juniper.
+const LOOK_PROFILES := {
+	&"coast": {
+		Kind.PINE: [0.0, 0.2, 2.6, 0.2, 3.2, 2.0, 4.4, 1.6, 5.8, 0.2],
+		Kind.GOLD: [0.0, 0.25, 3.0, 0.25, 3.6, 2.6, 4.6, 2.3, 5.2, 0.3],
+		Kind.RUST: [0.0, 0.3, 0.4, 1.3, 1.6, 1.0, 2.2, 0.2],
+	},
+	&"canyon": {
+		Kind.PINE: [0.0, 0.22, 2.4, 0.2, 3.0, 0.9, 4.2, 0.6, 5.0, 0.05],
+		Kind.GOLD: [0.0, 0.3, 0.8, 0.4, 1.2, 1.5, 2.6, 1.2, 3.4, 0.2],
+		Kind.RUST: [0.0, 0.4, 0.5, 0.9, 1.5, 0.2],
+	},
+}
 const RADIUS := {Kind.PINE: 2.3, Kind.GOLD: 2.6, Kind.BIRCH: 1.6, Kind.RUST: 1.5,
 		Kind.BUSH_OLIVE: 1.1, Kind.BUSH_RUST: 0.9, Kind.ROCK: 1.0}
 
@@ -121,6 +135,24 @@ class Shape:
 			tri(a, b, cc, row, shade, shade, shade + 0.1)
 			tri(a, cc, d, row, shade, shade + 0.1, shade + 0.1)
 
+	## A tapered branch from a to b, open at both ends.
+	func limb(a: Vector3, b: Vector3, r0: float, r1: float, sides: int, row: StringName, shade: float) -> void:
+		var axis := (b - a).normalized()
+		var u := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
+		var w := axis.cross(u)
+		for k in sides:
+			var a0 := TAU * k / sides
+			var a1 := TAU * (k + 1) / sides
+			var d0 := u * cos(a0) + w * sin(a0)
+			var d1 := u * cos(a1) + w * sin(a1)
+			tri(a + d0 * r0, a + d1 * r0, b + d1 * r1, row, shade - 0.15, shade - 0.15, shade + 0.15)
+			tri(a + d0 * r0, b + d1 * r1, b + d0 * r1, row, shade - 0.15, shade + 0.15, shade + 0.15)
+
+	## Stretches and then moves the corners added since `from`.
+	func shift(from: int, by: Vector3, stretch := Vector3.ONE) -> void:
+		for k in range(from, v.size()):
+			v[k] = v[k] * stretch + by
+
 	func mesh() -> ArrayMesh:
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
@@ -146,6 +178,7 @@ var items := {}
 var near_shapes := {}
 var far_shapes := {}
 var winter := false
+var look := &"autumn"
 var triangles_far := 0
 
 var _track: Track
@@ -170,6 +203,7 @@ func plan(t: Track, ground: TrackMesh, keep_clear: Array[Vector3]) -> void:
 	_track = t
 	_ground = ground
 	winter = t.winter
+	look = ground.look
 	_keep = keep_clear.duplicate()
 	_rng.seed = 90210
 	_forest.seed = 33
@@ -177,10 +211,16 @@ func plan(t: Track, ground: TrackMesh, keep_clear: Array[Vector3]) -> void:
 	_species.seed = 77
 	_species.frequency = 0.012
 	_make_shapes()
+	if look == &"coast":
+		_coast_shapes()
+	elif look == &"canyon":
+		_canyon_shapes()
 	_open_corners()
 	_plant_roadside()
 	_plant_forest()
 	_plant_rocks()
+	if look == &"coast":
+		_shore_rocks()
 	_strew()
 
 
@@ -208,14 +248,30 @@ func _clear_of(x: float, z: float, margin: float) -> bool:
 func _add(kind: int, x: float, z: float, size: float, edge: float, sink := 0.05) -> void:
 	var item := Item.new()
 	item.at = Vector3(x, _ground.visible_y(x, z, edge) - sink, z)
+	# Nothing grows in the sea, and the shore stays open so that the water can be seen.
+	if _ground.look == &"coast" and (item.at.y < _ground.sea + (2.0 if kind in TREES else 0.7)
+			or (kind in TREES and x > _ground.shore_x(z) - 26.0 and _rng.randf() < 0.85)):
+		return
 	item.size = size
 	item.yaw = _rng.randf() * TAU
 	# Neighbours share a tone, so groves read as groves.
 	item.tone = _species.get_noise_2d(x * 3.0 + 500.0, z * 3.0) * 0.22 + _rng.randf_range(-0.09, 0.09)
+	# The sea wind has bent every pine the same way.
+	if look == &"coast" and kind in TREES:
+		item.yaw = _rng.randf_range(-0.4, 0.4)
 	(items[kind] as Array).append(item)
 
 
 func _tree_kind(x: float, z: float) -> int:
+	if look == &"coast":
+		if _rng.randf() < 0.12:
+			return Kind.RUST
+		return Kind.GOLD if _species.get_noise_2d(x, z) > 0.08 else Kind.PINE
+	if look == &"canyon":
+		var pick := _rng.randf()
+		if pick < 0.66:
+			return Kind.GOLD
+		return Kind.PINE if pick < 0.86 else Kind.RUST
 	if maxf(absf(x), absf(z)) > 215.0:
 		return Kind.PINE
 	if _rng.randf() < 0.07:
@@ -236,7 +292,10 @@ func _plant_roadside() -> void:
 			var mood := _forest.get_noise_2d(i * 3.1, side * 90.0)
 			# Trees on the sunny side are the ones that lay shadows over the road.
 			var sunny := _track.right[i].dot(Materials.sun_direction()) * side > 0.15
-			if mood > (-0.3 if sunny else -0.12):
+			var bar := -0.3 if sunny else -0.12
+			if look != &"autumn":
+				bar = 0.04 if look == &"coast" else 0.18
+			if mood > bar:
 				var j := i
 				var d := (_track.half_width[j] + _rng.randf_range(TREE_CLEARANCE + 0.2, 7.0 if sunny else 9.0)) * side
 				var p := _track.pos[j] + _track.right[j] * d + _track.dir[j] * _rng.randf_range(-2.0, 2.0)
@@ -247,7 +306,7 @@ func _plant_roadside() -> void:
 				# A second rank on the sunny side reaches the road with the tips of long shadows.
 				var back := p + _track.right[j] * side * _rng.randf_range(3.5, 5.5) + _track.dir[j] * _rng.randf_range(-3.0, 3.0)
 				var behind := _ground.edge_distance(back.x, back.z)
-				if sunny and _rng.randf() < 0.7 and behind >= TREE_CLEARANCE + 2.0 and _clear_of(back.x, back.z, 1.0):
+				if look != &"canyon" and sunny and _rng.randf() < (0.7 if look == &"autumn" else 0.35) and behind >= TREE_CLEARANCE + 2.0 and _clear_of(back.x, back.z, 1.0):
 					_add(_tree_kind(back.x, back.z), back.x, back.z, _rng.randf_range(1.0, 1.4), behind, 0.15)
 			i += (2 if sunny else 3) + _rng.randi_range(0, 3)
 
@@ -265,6 +324,10 @@ func _plant_forest() -> void:
 			var chance := smoothstep(-0.02, 0.2, wood) * 0.97
 			if far:
 				chance = maxf(chance, 0.45)
+			if look == &"coast":
+				chance *= 0.6 if x < 60.0 else 0.3
+			elif look == &"canyon":
+				chance = 0.02 + chance * 0.07
 			if edge < 9.0 or not _clear_of(x, z, 1.5):
 				continue
 			if _rng.randf() < chance:
@@ -272,12 +335,12 @@ func _plant_forest() -> void:
 				_add(_tree_kind(x, z), x, z, _rng.randf_range(0.75, 1.2) * tall, edge, 0.15)
 				if _rng.randf() < 0.14:
 					_bush(x + _rng.randf_range(2.0, 3.5), z + _rng.randf_range(-3.0, 3.0))
-			elif _rng.randf() < 0.05:
+			elif _rng.randf() < (0.05 if look == &"autumn" else 0.16):
 				_bush(x, z)
 	# Bushes crowd the edge of the road corridor.
 	for i in _track.count:
 		for side: int in [-1, 1]:
-			if _rng.randf() > 0.22 or _forest.get_noise_2d(i * 5.0, side * 40.0 + 300.0) < -0.12:
+			if _rng.randf() > (0.22 if look == &"autumn" else 0.4) or _forest.get_noise_2d(i * 5.0, side * 40.0 + 300.0) < -0.12:
 				continue
 			var p := _track.pos[i] + _track.right[i] * side * (_track.half_width[i] + _rng.randf_range(3.6, 9.0))
 			for k in _rng.randi_range(1, 3):
@@ -289,13 +352,16 @@ func _bush(x: float, z: float) -> void:
 	if edge < 3.2 or not _clear_of(x, z, -3.0):
 		return
 	var kind := Kind.BUSH_RUST if _species.get_noise_2d(x * 2.0, z * 2.0 + 200.0) > 0.05 else Kind.BUSH_OLIVE
+	# The other looks have one kind of bush: a draw call less in every cell.
+	if look != &"autumn":
+		kind = Kind.BUSH_OLIVE
 	_add(kind, x, z, _rng.randf_range(0.65, 1.3), edge, 0.1)
 
 
 func _plant_rocks() -> void:
 	for i in _track.count:
 		for side: int in [-1, 1]:
-			if _rng.randf() > 0.09:
+			if _rng.randf() > (0.09 if look == &"autumn" else (0.2 if look == &"canyon" else 0.14)):
 				continue
 			var p := _track.pos[i] + _track.right[i] * side * (_track.half_width[i] + _rng.randf_range(3.4, 7.5))
 			var edge := _ground.edge_distance(p.x, p.z)
@@ -304,9 +370,10 @@ func _plant_rocks() -> void:
 					var q := p + Vector3(_rng.randf_range(-0.7, 0.7), 0.0, _rng.randf_range(-0.7, 0.7)) * k
 					var near := _ground.edge_distance(q.x, q.z)
 					if near > 2.8:
-						_add(Kind.ROCK, q.x, q.z, _rng.randf_range(0.14, 0.42), near, 0.08)
+						_add(Kind.ROCK, q.x, q.z, _rng.randf_range(0.14, 0.42) if look != &"canyon"
+								else _rng.randf_range(0.3, 0.95), near, 0.08)
 	var groups := 0
-	while groups < 70:
+	while groups < (150 if look == &"canyon" else 70):
 		var x := _rng.randf_range(-210.0, 210.0)
 		var z := _rng.randf_range(-210.0, 210.0)
 		var edge := _ground.edge_distance(x, z)
@@ -320,6 +387,21 @@ func _plant_rocks() -> void:
 			var near := _ground.edge_distance(px, pz)
 			if near > 4.0:
 				_add(Kind.ROCK, px, pz, big / (1.0 + k * 0.7), near, 0.2)
+
+
+## Boulders in heaps along the water line.
+func _shore_rocks() -> void:
+	var z := -225.0
+	while z < 225.0:
+		z += _rng.randf_range(5.0, 16.0)
+		var line := _ground.shore_x(z)
+		var x := line + _rng.randf_range(-4.0, 1.5)
+		var big := _rng.randf_range(0.5, 1.9)
+		for k in _rng.randi_range(2, 5):
+			var p := Vector2(x + _rng.randf_range(-1.6, 1.6) * k * 0.6, z + _rng.randf_range(-1.5, 1.5) * k * 0.6)
+			var edge := _ground.edge_distance(p.x, p.y)
+			if edge > 5.0 and _clear_of(p.x, p.y, 0.5):
+				_add(Kind.ROCK, p.x, p.y, big / (1.0 + k * 0.45), edge, 0.15)
 
 
 ## Grass tufts and loose stones, thickest within four metres of the road edge.
@@ -338,6 +420,9 @@ func _strew() -> void:
 				else:
 					out = _rng.randf_range(4.3, 9.5)
 				if winter and k % 2 == 1:
+					continue
+				# Dry country has few tufts, and sand right down to the road.
+				if (look == &"canyon" and k % 3 != 0) or (look == &"coast" and k % 4 == 3):
 					continue
 				var size := _rng.randf_range(0.7, 1.25) * (0.7 if out < 1.8 else 1.0)
 				_strew_one(Kind.GRASS, i, side, half + out, size, 0.8, 0.025)
@@ -453,12 +538,16 @@ func _make_shapes() -> void:
 ## A clump of thick blades, three faces each.
 func _tuft(rng: RandomNumberGenerator) -> Shape:
 	var s := Shape.new()
-	for blade in 6:
-		var turn := blade * TAU / 6.0 + rng.randf_range(-0.4, 0.4)
+	# The coast and canyon put their triangles into rocks and water instead.
+	var blades := 6 if look == &"autumn" else 4
+	for blade in blades:
+		var turn := blade * TAU / blades + rng.randf_range(-0.4, 0.4)
 		var out := Vector3(cos(turn), 0.0, -sin(turn))
 		var foot := out * rng.randf_range(0.02, 0.09)
 		var tip := foot + out * rng.randf_range(0.03, 0.11) + Vector3(0.0, rng.randf_range(0.12, 0.25), 0.0)
 		var row: StringName = &"grass_dry" if blade % 3 != 0 else &"verge"
+		if look == &"canyon":
+			row = &"leaf_olive"
 		var dark := 0.35
 		var light := 0.85
 		if winter:
@@ -474,11 +563,141 @@ func _tuft(rng: RandomNumberGenerator) -> Shape:
 	return s
 
 
+## Wind-bent pines and round bushes. -X is downwind.
+func _coast_shapes() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 52
+	var cap: StringName = &"pine_tip"
+	var lean := Vector3(-1.0, 0.0, 0.0)
+	# [height, radius, how far downwind the crown's middle sits]
+	var crowns := [[2.9, 2.25, 0.8], [4.0, 1.8, 1.35], [4.95, 1.2, 1.8]]
+	var s := Shape.new()
+	s.limb(Vector3(0.0, -0.2, 0.0), Vector3(-0.25, 2.0, 0.0), 0.24, 0.17, 5, &"trunk", 0.45)
+	s.limb(Vector3(-0.25, 2.0, 0.0), Vector3(-1.0, 3.7, 0.0), 0.17, 0.11, 5, &"trunk", 0.45)
+	s.limb(Vector3(-1.0, 3.7, 0.0), Vector3(-1.8, 5.0, 0.0), 0.11, 0.06, 4, &"trunk", 0.45)
+	for k in 3:
+		var t: Array = crowns[k]
+		var from := s.v.size()
+		s.tier(t[0], t[0] + 1.15, t[1], 8, k * 0.8, &"pine", cap, 0.45 + k * 0.12, true, 0.5 if winter or k == 2 else 0.0)
+		s.shift(from, lean * float(t[2]), Vector3(1.15, 1.0, 0.9))
+	near_shapes[Kind.PINE] = s
+	s = Shape.new()
+	s.limb(Vector3(0.0, -0.2, 0.0), Vector3(-1.2, 4.0, 0.0), 0.24, 0.1, 3, &"trunk", 0.45)
+	for k in 3:
+		var t: Array = crowns[k]
+		var from := s.v.size()
+		s.tier(t[0], t[0] + 1.3, t[1], 6, k * 0.6, &"pine", cap, 0.5 + k * 0.12, false)
+		s.shift(from, lean * float(t[2]), Vector3(1.15, 1.0, 0.9))
+	far_shapes[Kind.PINE] = s
+
+	# The broad umbrella pine.
+	s = Shape.new()
+	s.limb(Vector3(0.0, -0.2, 0.0), Vector3(-0.35, 2.6, 0.0), 0.26, 0.18, 6, &"trunk", 0.6)
+	s.limb(Vector3(-0.35, 2.6, 0.0), Vector3(-1.3, 4.0, 0.2), 0.18, 0.1, 5, &"trunk", 0.6)
+	s.limb(Vector3(-0.3, 2.4, 0.0), Vector3(0.5, 3.9, -0.3), 0.12, 0.07, 4, &"trunk", 0.6)
+	s.blob(Vector3(-1.2, 4.35, 0.1), Vector3(2.2, 0.85, 1.9), &"pine", 0.62, 0, 0.12, rng)
+	s.blob(Vector3(0.55, 4.15, -0.3), Vector3(1.35, 0.65, 1.3), &"pine", 0.5, 0, 0.16, rng)
+	s.blob(Vector3(-2.6, 3.95, 0.25), Vector3(1.15, 0.55, 1.1), &"pine", 0.55, 0, 0.16, rng)
+	near_shapes[Kind.GOLD] = s
+	s = Shape.new()
+	s.limb(Vector3(0.0, -0.2, 0.0), Vector3(-1.0, 4.0, 0.0), 0.26, 0.14, 3, &"trunk", 0.6)
+	s.blob(Vector3(-1.0, 4.3, 0.0), Vector3(2.9, 1.0, 2.1), &"pine", 0.6, 0, 0.14, rng)
+	far_shapes[Kind.GOLD] = s
+
+	# Coral flowering shrub.
+	s = Shape.new()
+	s.blob(Vector3(0.0, 0.8, 0.0), Vector3(1.15, 1.0, 1.15), &"leaf_olive", 0.5, 0, 0.15, rng)
+	s.blob(Vector3(0.35, 1.45, -0.1), Vector3(0.8, 0.7, 0.8), &"leaf_rust", 0.68, 0, 0.18, rng)
+	s.blob(Vector3(-0.55, 1.15, 0.35), Vector3(0.62, 0.55, 0.62), &"leaf_rust", 0.55, 0, 0.18, rng)
+	near_shapes[Kind.RUST] = s
+	s = Shape.new()
+	s.blob(Vector3(0.0, 1.0, 0.0), Vector3(1.3, 1.25, 1.3), &"leaf_rust", 0.55, 0, 0.15, rng)
+	far_shapes[Kind.RUST] = s
+
+	s = Shape.new()
+	s.blob(Vector3(0.0, 0.42, 0.0), Vector3(0.95, 0.8, 0.95), &"leaf_olive", 0.55, 0, 0.14, rng)
+	s.blob(Vector3(-0.8, 0.28, 0.3), Vector3(0.62, 0.55, 0.62), &"leaf_olive", 0.45, 0, 0.14, rng)
+	s.blob(Vector3(0.6, 0.2, -0.35), Vector3(0.55, 0.45, 0.55), &"leaf_gold", 0.5, 0, 0.14, rng)
+	near_shapes[Kind.BUSH_OLIVE] = s
+	s = Shape.new()
+	s.blob(Vector3(-0.15, 0.38, 0.0), Vector3(1.15, 0.8, 1.0), &"leaf_olive", 0.55, 0, 0.1, rng)
+	far_shapes[Kind.BUSH_OLIVE] = s
+
+
+## Bare trees, junipers and dry scrub.
+func _canyon_shapes() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 63
+	var snow: StringName = &"rock_top"
+	# The dead tree: limbs as [from, to, radius at each end].
+	var trees := {
+		Kind.PINE: [[Vector3(0, -0.2, 0), Vector3(0.15, 2.2, 0), 0.28, 0.19],
+				[Vector3(0.15, 2.2, 0), Vector3(-0.2, 3.8, 0.1), 0.19, 0.11],
+				[Vector3(-0.2, 3.8, 0.1), Vector3(0.1, 5.0, 0.0), 0.11, 0.05],
+				[Vector3(0.1, 1.8, 0), Vector3(1.35, 3.0, 0.3), 0.13, 0.06],
+				[Vector3(1.35, 3.0, 0.3), Vector3(1.5, 3.9, 0.2), 0.07, 0.04],
+				[Vector3(0.0, 2.7, 0), Vector3(-1.3, 3.5, -0.4), 0.11, 0.045],
+				[Vector3(-0.1, 3.5, 0.1), Vector3(0.7, 4.4, -0.5), 0.08, 0.04]],
+	}
+	for kind: int in trees:
+		var s := Shape.new()
+		for limb: Array in trees[kind]:
+			s.limb(limb[0], limb[1], limb[2], limb[3], 5, &"birch", 0.5)
+		near_shapes[kind] = s
+		s = Shape.new()
+		for k in [0, 1, 3]:
+			var limb: Array = trees[kind][k]
+			s.limb(limb[0], limb[1], limb[2], maxf(limb[3], 0.1), 3, &"birch", 0.5)
+		far_shapes[kind] = s
+
+	var top: StringName = snow if winter else &"leaf_gold"
+	var s := Shape.new()
+	s.limb(Vector3(0.0, -0.2, 0.0), Vector3(0.2, 1.3, 0.0), 0.3, 0.2, 5, &"trunk", 0.5)
+	s.blob(Vector3(0.0, 1.7, 0.0), Vector3(1.55, 1.05, 1.45), &"leaf_gold", 0.42, 0, 0.3, rng)
+	s.blob(Vector3(0.55, 2.55, -0.2), Vector3(1.05, 0.85, 1.0), top, 0.65, 0, 0.3, rng)
+	s.blob(Vector3(-0.85, 1.35, 0.4), Vector3(0.85, 0.6, 0.8), &"leaf_gold", 0.3, 0, 0.3, rng)
+	s.blob(Vector3(-0.2, 3.1, 0.15), Vector3(0.6, 0.55, 0.6), top, 0.8, 0, 0.3, rng)
+	near_shapes[Kind.GOLD] = s
+	s = Shape.new()
+	s.limb(Vector3(0.0, -0.2, 0.0), Vector3(0.1, 1.2, 0.0), 0.3, 0.2, 3, &"trunk", 0.5)
+	s.blob(Vector3(0.1, 2.0, 0.0), Vector3(1.6, 1.5, 1.5), &"leaf_gold", 0.5, 0, 0.25, rng)
+	far_shapes[Kind.GOLD] = s
+
+	# Dry bushes: spiky fans of twigs and a low grey-green clump.
+	for pair: Array in [[Kind.BUSH_OLIVE, &"leaf_olive", 1.0], [Kind.RUST, &"leaf_rust", 1.35]]:
+		var k: float = pair[2]
+		s = Shape.new()
+		var spikes := 11 if pair[0] != Kind.RUST else 14
+		for b in spikes:
+			var turn := b * TAU * 0.381966 * 2.0
+			var out := Vector3(cos(turn), 0.0, -sin(turn))
+			var tip := out * rng.randf_range(0.35, 1.0) + Vector3(0.0, rng.randf_range(0.45, 1.15), 0.0)
+			var side := Vector3(-out.z, 0.0, out.x) * 0.2
+			var foot := out * 0.12
+			var shade := rng.randf_range(0.45, 0.8)
+			s.tri((foot - side) * k, (foot + out * 0.3) * k, tip * k, pair[1], shade - 0.3, shade - 0.1, shade + 0.3)
+			s.tri((foot + out * 0.3) * k, (foot + side) * k, tip * k, pair[1], shade - 0.1, shade - 0.3, shade + 0.3)
+			s.tri((foot + side) * k, (foot - side) * k, tip * k, pair[1], shade - 0.35, shade - 0.35, shade + 0.1)
+		s.blob(Vector3(0.0, 0.2, 0.0) * k, Vector3(0.55, 0.4, 0.55) * k, pair[1], 0.35, 0, 0.3, rng)
+		near_shapes[pair[0]] = s
+		s = Shape.new()
+		s.blob(Vector3(0.0, 0.3, 0.0) * k, Vector3(0.8, 0.6, 0.8) * k, pair[1], 0.55, 0, 0.3, rng)
+		if pair[0] == Kind.RUST:
+			s.blob(Vector3(0.0, 0.9, 0.0) * k, Vector3(0.5, 0.45, 0.5) * k, pair[1], 0.7, 0, 0.3, rng)
+		far_shapes[pair[0]] = s
+
+	var s2 := Shape.new()
+	s2.blob(Vector3(0.0, 0.25, 0.0), Vector3(1.0, 0.75, 0.85), &"rock", 0.55, 0, 0.34, rng, 0.4)
+	near_shapes[Kind.ROCK] = s2
+	far_shapes[Kind.ROCK] = s2
+
+
 # --- Shadows and drawing -------------------------------------------------------------------------------
 
 func cast_shadows(bake: ShadowBake) -> void:
+	var changed: Dictionary = LOOK_PROFILES.get(look, {})
 	for kind: int in PROFILES:
-		var flat: Array = PROFILES[kind]
+		var flat: Array = changed.get(kind, PROFILES[kind])
 		var profile: PackedVector2Array = []
 		for k in range(0, flat.size(), 2):
 			profile.append(Vector2(flat[k], flat[k + 1]))

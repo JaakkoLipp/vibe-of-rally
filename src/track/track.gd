@@ -18,6 +18,8 @@ var step := 0.0
 var winter := false
 var title := ""
 var def: TrackDef
+## Height of the sea surface, if the scenery has put one there.
+var sea := -INF
 var pos: PackedVector3Array
 var dir: PackedVector3Array
 var right: PackedVector3Array

@@ -15,6 +15,11 @@ const VERGE := 2.6
 ## How far the terrain is pushed down under the ribbon.
 const SINK := 0.1
 const LIFT := 0.01
+## The coast look: the sea lies on the side x > about this.
+const SHORE_X := 154.0
+## The sea surface lies this far under the lowest road near it, and the sea bed this far under the surface.
+const SEA_DROP := 2.6
+const SEA_BED := 1.5
 
 
 class Soup:
@@ -49,6 +54,12 @@ class Soup:
 
 var track: Track
 var triangles := 0
+## Set before setup(). The coast look also carves the land down to the sea.
+var look := &"autumn"
+## Height of the sea surface, coast look only.
+var sea := -INF
+## Where the water begins, one x per metre of z.
+var _shore := PackedFloat32Array()
 ## Terrain height of each 2 m vertex, sunk under the road.
 var _y := PackedFloat32Array()
 var _fine := PackedByteArray()
@@ -67,6 +78,8 @@ func setup(t: Track) -> void:
 	_patch.seed = 5
 	_patch.frequency = 0.13
 	_rng.seed = 1234
+	if look == &"coast":
+		_shape_coast()
 	_make_grid()
 
 
@@ -87,6 +100,67 @@ func edge_distance(x: float, z: float) -> float:
 		var dz := z - a.z - abz * f
 		best = minf(best, dx * dx + dz * dz)
 	return sqrt(best) - track.half_width[i]
+
+
+## x where the sea begins at this z. INF away from the coast look.
+func shore_x(z: float) -> float:
+	if _shore.is_empty():
+		return INF
+	return _shore[clampi(roundi(z + HALF), 0, _shore.size() - 1)]
+
+
+## Draws the coast line round the road, then lets the land fall to it. The road corridor stays as it is.
+func _shape_coast() -> void:
+	var wobble := FastNoiseLite.new()
+	wobble.seed = 17
+	wobble.frequency = 0.016
+	var rows := int(HALF * 2.0) + 1
+	var need := PackedFloat32Array()
+	need.resize(rows)
+	for iz in rows:
+		need[iz] = SHORE_X + wobble.get_noise_1d(iz) * 9.0
+	for i in track.count:
+		var p := track.pos[i]
+		var room := p.x + track.half_width[i] + 17.0
+		var centre := roundi(p.z + HALF)
+		for k in range(-30, 31):
+			var iz := centre + k
+			if iz >= 0 and iz < rows:
+				need[iz] = maxf(need[iz], room - maxf(absf(k) - 12.0, 0.0) * 0.8)
+	_shore.resize(rows)
+	for iz in rows:
+		var sum := 0.0
+		for k in range(-10, 11):
+			sum += need[clampi(iz + k, 0, rows - 1)]
+		_shore[iz] = sum / 21.0
+	var low := INF
+	var lowest := INF
+	for i in track.count:
+		var p := track.pos[i]
+		lowest = minf(lowest, p.y)
+		if p.x > shore_x(p.z) - 60.0:
+			low = minf(low, p.y)
+	sea = (low if low < INF else lowest) - SEA_DROP
+	track.sea = sea
+	var ground := track.ground
+	var heights := ground.heights
+	var points := TrackGround.POINTS
+	for iz in points:
+		var line := _shore[mini(iz, rows - 1)]
+		for ix in range(maxi(0, int(line - 34.0 + HALF)), points):
+			var x := ix - HALF
+			var d := x - line
+			var w := smoothstep(-34.0, -6.0, d)
+			if w <= 0.0:
+				continue
+			var edge := edge_distance(x, iz - HALF)
+			w *= smoothstep(2.4, 9.0, edge)
+			var target := sea + 0.4 - d * 0.04
+			if d > 0.0:
+				target = maxf(sea + 0.4 - d * 0.2, sea - SEA_BED)
+			var k := iz * points + ix
+			heights[k] = lerpf(heights[k], target, w)
+	ground.heights = heights
 
 
 func _make_grid() -> void:
@@ -161,9 +235,14 @@ func _soup(x: float, z: float) -> Soup:
 
 ## Palette row of open land at a point: meadow, dry grass, bare earth on steep ground, darker hills.
 func land_row(x: float, z: float, y: float, slope: float) -> StringName:
-	if slope < 0.9:
-		return &"earth"
-	if maxf(absf(x), absf(z)) > 196.0 or y > 11.0:
+	if look == &"coast":
+		if y < sea + 0.55:
+			return &"rock" if slope < 0.985 else &"beach"
+		if y < sea + 1.15:
+			return &"beach"
+	if slope < (0.85 if look == &"coast" else 0.9):
+		return &"rock" if look == &"coast" else &"earth"
+	if maxf(absf(x), absf(z)) > 196.0 or y > (11.0 if look == &"autumn" else 17.0):
 		return &"hill"
 	return &"grass_dry" if _dryness(x, z) > 0.5 else &"grass"
 
@@ -198,6 +277,9 @@ func build_terrain() -> void:
 					var b := _vertex(ix + step, iz)
 					var c := _vertex(ix, iz + step)
 					var d := _vertex(ix + step, iz + step)
+					# Nobody sees the sea bed.
+					if maxf(maxf(a.y, b.y), maxf(c.y, d.y)) < sea - 0.6:
+						continue
 					var soup := _soup(cx * 4.0 - HALF + 2.0, cz * 4.0 - HALF + 2.0)
 					_land_tri(soup, a, b, d)
 					_land_tri(soup, a, d, c)
@@ -535,6 +617,77 @@ func _start_paint() -> void:
 		_paint(front, front + 0.14, d - 1.15, d + 1.15, paint, 0.8, LIFT + 0.006)
 		for side: float in [-1.15, 1.03]:
 			_paint(front - 0.9, front, d + side, d + side + 0.12, paint, 0.8, LIFT + 0.006)
+
+
+# --- Sea ----------------------------------------------------------------------------------------------
+
+## Opaque low-poly water from the shore to the horizon, with a ragged line of foam where it meets land.
+func build_sea(parent: Node3D, material: Material) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 611
+	var mb := MeshBuilder.new()
+	# Rows along z, finer where the track is; columns by distance from the shore.
+	var rows := PackedFloat32Array([-1500.0, -950.0, -620.0, -420.0])
+	var z := -300.0
+	while z <= 300.0:
+		rows.append(z)
+		z += 12.0
+	rows.append_array(PackedFloat32Array([420.0, 620.0, 950.0, 1500.0]))
+	var cols := PackedFloat32Array([-7.0, 0.0, 7.0, 15.0, 25.0, 37.0, 50.0, 62.0, 76.0, 94.0, 122.0, 162.0, 225.0,
+			330.0, 520.0, 850.0, 1500.0])
+	var grid: Array[PackedVector3Array] = []
+	for r in rows.size():
+		var line := PackedVector3Array()
+		var shore := shore_x(clampf(rows[r], -HALF, HALF))
+		for k in cols.size():
+			var loose := 0.0 if k < 2 or cols[k] > 300.0 else (cols[k] - cols[k - 1]) * 0.3
+			line.append(Vector3(shore + cols[k] + rng.randf_range(-loose, loose), sea,
+					rows[r] + rng.randf_range(-loose, loose) * 0.6))
+		grid.append(line)
+	for r in rows.size() - 1:
+		for k in cols.size() - 1:
+			var a := grid[r][k]
+			var b := grid[r][k + 1]
+			var c := grid[r + 1][k + 1]
+			var d := grid[r + 1][k]
+			for half: Array in [[a, d, c], [a, c, b]]:
+				var mid: float = (half[0].x + half[1].x + half[2].x) / 3.0 - shore_x(clampf(half[0].z, -HALF, HALF))
+				var row: StringName = &"sea_shallow" if mid < 17.0 else (&"sea_mid" if mid < 66.0 else &"sea_deep")
+				var shade := 0.55 + rng.randf_range(-0.14, 0.14)
+				# Long pale streaks of wind on the water.
+				if mid > 30.0 and rng.randf() < 0.05:
+					shade = 1.0
+				mb.paint(row, shade).tri(half[0], half[1], half[2])
+	# Foam: follow the line where the land goes under.
+	var last_in := Vector3.ZERO
+	var last_out := Vector3.ZERO
+	var at := -252.0
+	var first := true
+	while at <= 252.0:
+		var x := shore_x(at) - 24.0
+		while x < shore_x(at) + 14.0 and track.ground.height_at(x, at) > sea + 0.02:
+			x += 0.5
+		var wide := rng.randf_range(0.7, 2.0)
+		var inner := Vector3(x - 0.5, sea + 0.09, at)
+		var outer := Vector3(x + wide, sea + 0.09, at)
+		if not first and absf(inner.x - last_in.x) < 14.0:
+			mb.paint(&"foam", rng.randf_range(0.55, 1.0))
+			mb.tri(last_in, inner, outer)
+			mb.tri(last_in, outer, last_out)
+			# A second broken line a little way out.
+			if rng.randf() < 0.4:
+				var gap := Vector3(rng.randf_range(1.8, 3.5), -0.02, 0.0)
+				mb.paint(&"foam", 0.3).tri(last_out + gap, outer + gap, outer + gap + Vector3(0.45, 0.0, 0.0))
+		first = false
+		last_in = inner
+		last_out = outer
+		at += 3.0
+	var node := MeshInstance3D.new()
+	node.name = "Sea"
+	node.mesh = mb.commit()
+	node.material_override = material
+	parent.add_child(node)
+	triangles += mb.triangle_count()
 
 
 ## Makes one MeshInstance3D per chunk under `parent`.

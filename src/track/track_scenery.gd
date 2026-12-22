@@ -8,6 +8,9 @@ const MAX_BOXES := 1600
 ## Trunks further than this from the road edge cannot be reached in a race and get no box.
 const TRUNK_REACH := 45.0
 
+## Forces a look whatever the track says. For tools and tests; set before setup().
+var look_override := &""
+var look := &"autumn"
 var track: Track
 var terrain: TrackMesh
 var scatter: Scatter
@@ -23,10 +26,12 @@ var _clock := 0
 
 func setup(t: Track) -> void:
 	track = t
-	Materials.apply_season(t.winter)
+	look = look_override if look_override != &"" else _look_of(t)
+	Materials.apply_look(look, t.winter)
 	var start := Time.get_ticks_msec()
 	_clock = start
 	terrain = TrackMesh.new()
+	terrain.look = look
 	terrain.setup(t)
 	_time("height grid")
 	props = Props.new()
@@ -39,6 +44,8 @@ func setup(t: Track) -> void:
 	scatter.cast_shadows(bake)
 	for s: Array in props.shadows:
 		bake.box(s[0], s[1], s[2])
+	for c: Array in props.casters:
+		bake.caster(c[0], c[1], c[2], c[3], 0.25, 1.5)
 	bake.finish()
 	Materials.ground().set_shader_parameter("shadow_map", bake.texture)
 	Materials.ground().set_shader_parameter("shadow_size", ShadowBake.SPAN)
@@ -46,6 +53,8 @@ func setup(t: Track) -> void:
 	terrain.build_terrain()
 	terrain.build_road()
 	terrain.commit(self, Materials.ground())
+	if look == &"coast":
+		terrain.build_sea(self, Materials.water())
 	_time("ground and road")
 	scatter.build(self, bake, Materials.world())
 	_time("vegetation")
@@ -56,6 +65,16 @@ func setup(t: Track) -> void:
 	_make_body()
 	_time("collision")
 	build_times["total"] = Time.get_ticks_msec() - start
+
+
+## TrackDef.look of the track's definition, if it has one.
+static func _look_of(t: Track) -> StringName:
+	var def: Variant = t.get("def")
+	if def is Object:
+		var value: Variant = (def as Object).get("look")
+		if value != null and StringName(value) != &"":
+			return StringName(value)
+	return &"autumn"
 
 
 func _time(stage: String) -> void:

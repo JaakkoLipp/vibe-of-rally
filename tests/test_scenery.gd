@@ -1,5 +1,5 @@
 extends TestCase
-## The world around the loop: nothing solid on the road, collision that matches the ground, a shadow bake
+## The world around the loop, in every look: nothing solid on the road, collision that matches the ground, a shadow bake
 ## that agrees with shade_at(), sensible counts, and the same world every time.
 
 static var _built := {}
@@ -9,16 +9,18 @@ func _track(winter: bool) -> Track:
 	return Track.build(load("res://data/tracks/loop.tres"), winter)
 
 
-## One full build per season, shared by the tests below.
-func _scenery(winter := false) -> TrackScenery:
-	if not _built.has(winter):
+## One full build per season and look, shared by the tests below.
+func _scenery(winter := false, look := &"autumn") -> TrackScenery:
+	var key := [winter, look]
+	if not _built.has(key):
 		var scenery := TrackScenery.new()
+		scenery.look_override = look
 		tree.root.add_child(scenery)
 		scenery.setup(_track(winter))
-		# Out of the tree, so the two seasons' collision never overlap.
+		# Out of the tree, so their collision never overlaps.
 		tree.root.remove_child(scenery)
-		_built[winter] = scenery
-	return _built[winter]
+		_built[key] = scenery
+	return _built[key]
 
 
 ## Distance from the road edge, worked out the slow way so it does not lean on the code under test.
@@ -57,7 +59,11 @@ func test_start_lights() -> void:
 
 
 func test_nothing_on_the_road() -> void:
-	var s := _scenery()
+	for look: StringName in [&"autumn", &"coast", &"canyon"]:
+		_clear_road(_scenery(false, look))
+
+
+func _clear_road(s: TrackScenery) -> void:
 	var t := s.track
 	for kind: int in Scatter.Kind.values():
 		# Loose pebbles of a few centimetres lie on gravel on purpose.
@@ -76,7 +82,8 @@ func test_nothing_on_the_road() -> void:
 		biggest = maxf(biggest, stone.size)
 	check(biggest < 1.6, "a pebble of size %.2f is big enough to matter" % biggest)
 	for item in s.props.items:
-		if item.kind != &"gantry" and item.kind != &"bank":
+		# These stand astride the road on purpose.
+		if not item.kind in [&"gantry", &"bank", &"arch", &"bridge"]:
 			check(_edge(t, item.xf.origin) > 0.8, "%s at %s is on the road" % [item.kind, item.xf.origin])
 	for box: Array in s.collision_boxes():
 		var xf: Transform3D = box[0]
@@ -199,10 +206,61 @@ func _plan() -> Array:
 	return [plants, str(props.boxes)]
 
 
+func test_road_is_the_same_in_every_look() -> void:
+	var plain := _track(false)
+	for look: StringName in [&"coast", &"canyon"]:
+		var s := _scenery(false, look)
+		var worst := 0.0
+		var clearance := INF
+		for i in plain.count:
+			for d: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+				var p := plain.point(i * plain.step, d * plain.half_width[i])
+				worst = maxf(worst, absf(p.y - s.track.ground.height_at(p.x, p.z)))
+		check(worst < 0.001, "%s moves the road by %.3f m" % [look, worst])
+		# Anything that spans the road leaves room under it.
+		for item in s.props.items:
+			if item.kind == &"arch":
+				clearance = minf(clearance, item.data.lift - absf(s.track.ground.height_at(item.xf.origin.x,
+						item.xf.origin.z) - item.xf.origin.y))
+			elif item.kind == &"bridge":
+				clearance = minf(clearance, item.data.deck)
+		if look == &"canyon":
+			check(clearance >= 6.0 and clearance < 20.0, "clearance %.1f m" % clearance)
+
+
+func test_looks() -> void:
+	var coast := _scenery(false, &"coast")
+	check(coast.find_child("Sea", false, false) != null, "the coast has a sea")
+	var sea := coast.terrain.sea
+	var under := 0
+	for i in coast.track.count:
+		var p := coast.track.pos[i]
+		if p.x > coast.terrain.shore_x(p.z) - 60.0 and p.y < sea + 1.5:
+			under += 1
+	check(under == 0, "%d road samples at sea level" % under)
+	check(coast.track.ground.height_at(230.0, 0.0) < sea - 1.0, "the land goes under the sea")
+	for look: StringName in [&"coast", &"canyon"]:
+		var s := _scenery(false, look)
+		check(s.build_times["total"] < 4000, "build took %d ms" % s.build_times["total"])
+		note("%s built in %d ms" % [look, s.build_times["total"]])
+		_hills_face_inwards(s)
+	for winter: bool in [false, true]:
+		for look: StringName in [&"autumn", &"coast", &"canyon"]:
+			Materials.apply_look(look, winter)
+			check(Materials.sun_direction().y > 0.25, "%s sun is above the horizon" % look)
+	Materials.apply_season(false)
+	check(Materials.sun_direction().is_equal_approx(Materials.SUN.normalized()), "apply_season is the autumn look")
+	check(Palette.colour("grass", 0.3) != Palette.colour("grass", 0.3, false, &"canyon"), "looks change the palette")
+
+
 ## Runs last: the shared builds are freed so nothing is left over at exit.
 ## The hill ring is seen from inside. Wound the wrong way it is culled and nobody notices.
 func test_hills_face_the_track() -> void:
-	var node: MeshInstance3D = _scenery().find_child("Hills", true, false)
+	_hills_face_inwards(_scenery())
+
+
+func _hills_face_inwards(s: TrackScenery) -> void:
+	var node: MeshInstance3D = s.find_child("Hills", true, false)
 	var faces := node.mesh.get_faces()
 	var away := 0
 	for k in range(0, faces.size(), 3):
@@ -215,7 +273,7 @@ func test_hills_face_the_track() -> void:
 
 
 func test_zz_free_the_worlds() -> void:
-	for winter: bool in _built:
-		(_built[winter] as Node).free()
+	for key: Array in _built:
+		(_built[key] as Node).free()
 	_built.clear()
 	check(_built.is_empty(), "freed")

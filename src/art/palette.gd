@@ -1,7 +1,7 @@
 class_name Palette
 ## One small texture holds every colour in the game. Each named row is a gradient from dark (left) to
 ## light (right). Meshes point their UVs at a row and a shade. Seasons swap the texture, not the meshes.
-## Built in code so the colours stay editable here.
+## Built in code so the colours stay editable here. A look (one per track) swaps the rows that differ.
 
 const WIDTH := 16
 
@@ -94,6 +94,76 @@ const ROWS := {
 	glove_cuff = ["2c2c36", "5a5a69"],
 	screen = ["0c1a1c", "173335"],
 	screen_ink = ["6fe0c0", "c9fff0"],
+	# Sea and shore
+	sea_shallow = ["3db4a8", "7fe0c6", "5f98a8", "9cc8d0"],
+	sea_mid = ["1f8290", "43a9ac", "43758f", "6f9fb2"],
+	sea_deep = ["17627c", "2d879a", "31597a", "527d9a"],
+	foam = ["d6ede6", "ffffff", "d5e2ee", "ffffff"],
+	beach = ["c4a679", "eed9aa", "c4cce0", "eef2fb"],
+	# Layered rock
+	rock_a = ["8a3233", "c4563f", "6e3f5a", "a96a78"],
+	rock_b = ["b4532f", "ec8a4b", "8e5566", "c98d8c"],
+	rock_c = ["bf7c58", "eeab7a", "b79aaa", "ead2d0"],
+	rock_top = ["b5643f", "e6975f", "cdd3e8", "ffffff"],
+}
+
+## What a look changes. Same layout as ROWS.
+const LOOKS := {
+	&"coast": {
+		tarmac = ["3b4560", "68738f", "8b98b8", "d2dded"],
+		tarmac_worn = ["4a5672", "808aa3", "9fadc8", "e0e8f4"],
+		gravel = ["ad8a64", "e6ca9a", "b4c0d8", "f1f6fb"],
+		gravel_rut = ["91704e", "c6a57a", "94a6c2", "cddcea"],
+		verge = ["b39862", "ead59a", "b7c6dc", "f4f8fc"],
+		grass = ["6d9444", "bdd36c", "c2d2e4", "fbfdff"],
+		grass_dry = ["99a44e", "e2da84", "cddae8", "ffffff"],
+		earth = ["8a6a55", "c19c7a", "7b879e", "b6c2d6"],
+		hill = ["4c7d66", "9fbf7a", "9fbad0", "e6f0f8"],
+		hill_far = ["5f8a9e", "a4c4cc", "8faac8", "c8dcea"],
+		rock = ["77707e", "d0bcae", "6b7a90", "bfccda"],
+		curb_red = ["b4443c", "f0705c", "a2434f", "e06f74"],
+		trunk = ["573a33", "976851", "46425a", "7f7890"],
+		pine = ["1b504f", "418b72", "24505c", "6f9ca6"],
+		pine_tip = ["2c6b60", "6cac7b", "a6c4d2", "ffffff"],
+		leaf_gold = ["46804a", "a2c75c", "88a4b0", "d8e8ea"],
+		leaf_rust = ["c2525a", "f7937a", "a06a80", "e0b0bc"],
+		leaf_olive = ["3b6c46", "8ab25e", "86a4ae", "d4e6e8"],
+		sky_low = ["b9e0dd", "eaf3e4", "c4dbe6", "f0ece8"],
+		sky_high = ["3b8db4", "8ac8d4", "6f9cc4", "abc8e0"],
+		sun = ["fff0c8", "fffdf2", "fff0e0", "fffaf4"],
+		banner_teal = ["136f78", "2fb3ad"],
+		banner_sand = ["e0b473", "fbe2ae"],
+		banner_red = ["c2473e", "f67a64"],
+		banner_navy = ["164a60", "2a718a"],
+		spray_dust = ["c9a87c", "f2dcb4", "dfe8f3", "ffffff"],
+	},
+	&"canyon": {
+		tarmac = ["6c5668", "a48a96", "9a90ba", "d9d4ea"],
+		tarmac_worn = ["7d6474", "b89aa2", "ada3c8", "e6e0f2"],
+		gravel = ["b88c76", "eec4a0", "bcb0d0", "f6eef8"],
+		gravel_rut = ["8c6260", "c4948a", "9c8fb8", "d6cae2"],
+		verge = ["8c4436", "c26c48", "bdaaca", "f6ecf4"],
+		grass = ["b0503a", "e07c50", "c9b6d0", "fbf2f6"],
+		grass_dry = ["c4662f", "f4a45c", "d8c6da", "fff8fa"],
+		earth = ["6c2c31", "a84e40", "755276", "b08aa6"],
+		hill = ["86363a", "cb6446", "876090", "cfa6bc"],
+		hill_far = ["80506f", "c67f89", "8c74a8", "c4a8c6"],
+		rock = ["7a393c", "c76c54", "6f5478", "b894ac"],
+		trunk = ["46303a", "7d5b58", "46374e", "80687c"],
+		birch = ["7b646a", "c3a89c", "8c7c94", "cdbfd0"],
+		leaf_gold = ["5f7050", "b0b87c", "77789a", "d2cbdc"],
+		leaf_rust = ["94532f", "d89650", "8d6a82", "dcc0cc"],
+		leaf_olive = ["8d7750", "d2b878", "968aa6", "e4dae8"],
+		sky_low = ["e79488", "f8bfa0", "cdaacb", "f4d6da"],
+		sky_high = ["544f86", "a283a4", "6c6aaa", "a8a0d0"],
+		sun = ["ffbf74", "ffe4b4", "ffd8bc", "fff2e6"],
+		banner_teal = ["1f6a72", "4ab0a6"],
+		banner_sand = ["d9a25c", "fbd596"],
+		banner_red = ["9a2c33", "d84a45"],
+		banner_navy = ["38264c", "63457a"],
+		tent = ["d9c3a4", "faebd0"],
+		spray_dust = ["bb6f50", "eeb488", "e0d8ee", "ffffff"],
+	},
 }
 
 static var _index := {}
@@ -115,19 +185,20 @@ static func uv(name: StringName, shade := 0.6) -> Vector2:
 	return Vector2(lerpf(0.5 / WIDTH, 1.0 - 0.5 / WIDTH, clampf(shade, 0.0, 1.0)), (row(name) + 0.5) / ROWS.size())
 
 
-static func colour(name: StringName, shade := 0.6, winter := false) -> Color:
-	var c: Array = ROWS[String(name)]
+static func colour(name: StringName, shade := 0.6, winter := false, look := &"autumn") -> Color:
+	var c: Array = LOOKS.get(look, {}).get(String(name), ROWS[String(name)])
 	var o := 2 if winter and c.size() > 2 else 0
 	return Color.html(c[o]).lerp(Color.html(c[o + 1]), shade)
 
 
-static func texture(winter: bool) -> ImageTexture:
-	if not _textures.has(winter):
+static func texture(winter: bool, look := &"autumn") -> ImageTexture:
+	var id := [look, winter]
+	if not _textures.has(id):
 		var image := Image.create_empty(WIDTH, ROWS.size(), false, Image.FORMAT_RGB8)
 		var y := 0
 		for key in ROWS:
 			for x in WIDTH:
-				image.set_pixel(x, y, colour(key, x / (WIDTH - 1.0), winter))
+				image.set_pixel(x, y, colour(key, x / (WIDTH - 1.0), winter, look))
 			y += 1
-		_textures[winter] = ImageTexture.create_from_image(image)
-	return _textures[winter]
+		_textures[id] = ImageTexture.create_from_image(image)
+	return _textures[id]
