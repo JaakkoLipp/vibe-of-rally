@@ -9,6 +9,9 @@ signal focus_changed(on: bool)
 
 enum ImageMode { MSAA_4X, MSAA_2X, FOVEATED_LOW, FOVEATED_HIGH }
 
+## Tests set this to play the VR paths without a headset: the game behaves as in VR, the screen stays flat.
+static var pretend := false
+
 var active := false
 
 var _xr: OpenXRInterface
@@ -23,6 +26,9 @@ func _init() -> void:
 
 ## False without a headset, so the flat screen keeps working.
 func start() -> bool:
+	if pretend:
+		active = true
+		return true
 	var found := XRServer.find_interface("OpenXR") as OpenXRInterface
 	if found == null or not found.is_initialized():
 		return false
@@ -105,4 +111,5 @@ func _on_unfocused() -> void:
 
 
 func _on_recentered() -> void:
+	PlayerRig.forget_seat()
 	recenter_needed.emit()

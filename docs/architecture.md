@@ -23,7 +23,7 @@ Signals: `gear_changed(gear)`, `gear_ground`, `stalled`.
 ## Controls (`src/controls`)
 `HandState` (RefCounted): `tracked`, `position`, `basis`, `grip`, in cockpit space (= car space).
 `CockpitControls` (RefCounted): `setup(car, layout: CockpitLayout)`, `update(left, right, dt)` per rendered frame,
-`set_toggle_grip(on)`, `release_all()`, `hold_point(hand) -> Vector3`, `reachable(at) -> int`. Fields: `holding[hand]`,
+`set_toggle_grip(on)`, `release_all()`, `suspend()` (for a menu: the next update gives back what a hand still grips), `hold_point(hand) -> Vector3`, `reachable(at) -> int`. Fields: `holding[hand]`,
 `wheel: WheelGrip` (`angle`), `gate: ShiftGate` (`knob`, `gear`), `handbrake`, `grinding`. Signals: `grabbed`, `released`,
 `gear_clicked`, `gear_blocked`.
 `CockpitLayout` (Resource): positions of wheel, lever and handbrake, and the maps between hand positions and their controls.
@@ -93,10 +93,10 @@ and `apply_look(look, winter)`. `apply_season(winter)` is the shorthand for the 
 `UiSounds` (Node): `beep(high)`, `tick()`, `confirm()`.
 
 ## XR, controls for the player, and settings (`src/xr`, `src/player.gd`, `src/ui`, `src/settings.gd`)
-`XrSession` (Node): `start() -> bool`, `set_refresh(hz)`, `set_image_mode(mode)`, `enum ImageMode {MSAA_4X, MSAA_2X,
+`XrSession` (Node): `static var pretend` (tests play the VR paths without a headset), `start() -> bool`, `set_refresh(hz)`, `set_image_mode(mode)`, `enum ImageMode {MSAA_4X, MSAA_2X,
 FOVEATED_LOW, FOVEATED_HIGH}`; signals `recenter_needed`, `focus_changed(on)`.
 `PlayerRig` (XROrigin3D): child of the car. `left`, `right: HandState`, `throttle`, `brake`, `clutch`, `stick(hand)`,
-`recenter(eye: Vector3)`, `play_haptics(levels)`; signals `button_down(button)`, `button_up(button)`.
+`recenter(eye: Vector3)` (remembers that seat), `sit(eye)` (seats a new rig as last chosen), `play_haptics(levels)`; signals `button_down(button)`, `button_up(button)`.
 `Player` (Node): `setup(car, in_vr)` builds the cockpit, controls, rig and keyboard; `driving` pauses the inputs;
 `apply_settings()`, `recenter()`. Signals `menu_pressed`, `confirm_pressed`, `back_pressed`.
 `FlatView` (Node): `setup(car, seat_camera)`, mouse look and the chase camera; signal `chase_changed(on)`.

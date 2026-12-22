@@ -50,7 +50,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_E: shift(1)
 		KEY_Q: shift(-1)
 		KEY_F1:
-			car.input.auto_clutch = not car.input.auto_clutch
+			# The same setting as "Clutch" in the menu.
+			Settings.auto_clutch = not Settings.auto_clutch
+			Settings.save_file()
+			car.input.auto_clutch = Settings.auto_clutch or Settings.auto_gears
 			auto_clutch_toggled.emit(car.input.auto_clutch)
 
 

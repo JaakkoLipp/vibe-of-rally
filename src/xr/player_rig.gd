@@ -32,9 +32,15 @@ var throttle := 0.0
 var brake := 0.0
 var clutch := 0.0
 
+## The head pose of the last recentre the player asked for. Every new world seats the player by it, or a
+## restart would recentre to wherever the head happens to be while the world loads.
+static var _seat := Transform3D.IDENTITY
+static var _has_seat := false
+
 var _last_pulse: PackedInt64Array = [-PULSE_GAP_MS, -PULSE_GAP_MS]
 var _pending_eye := Vector3.ZERO
 var _pending := false
+var _pending_keep := false
 
 
 func _init() -> void:
@@ -63,7 +69,7 @@ func _ready() -> void:
 
 func _process(_dt: float) -> void:
 	if _pending and _head_known():
-		recenter(_pending_eye)
+		_place_head(_pending_eye, _pending_keep)
 	_read_hand(LEFT, left)
 	_read_hand(RIGHT, right)
 	throttle = trigger_value(controllers[RIGHT].get_float(&"trigger"))
@@ -75,14 +81,41 @@ func stick(hand: int) -> Vector2:
 	return controllers[hand].get_vector2(&"primary")
 
 
-## Puts the head at `eye` (car space) looking along the car's -Z. Before the headset
-## reports a head pose, the wish is kept and applied as soon as it does.
+## Puts the head at `eye` (car space) looking along the car's -Z, and remembers that seat. Before the
+## headset reports a head pose, the wish is kept and applied as soon as it does.
 func recenter(eye: Vector3) -> void:
+	_place_head(eye, true)
+
+
+## Seats a new rig as the player last chose, or recentres if they never did.
+func sit(eye: Vector3) -> void:
+	if not _has_seat:
+		_place_head(eye, false)
+		return
+	_pending = false
+	_move_to(recentred_origin(_seat, eye))
+
+
+## After the runtime has moved its own origin, the old seat means nothing.
+static func forget_seat() -> void:
+	_has_seat = false
+
+
+func _place_head(eye: Vector3, keep: bool) -> void:
 	_pending = not _head_known()
 	_pending_eye = eye
+	_pending_keep = keep
 	if _pending:
 		return
-	transform = recentred_origin(_head_pose(), eye)
+	var head := _head_pose()
+	if keep:
+		_seat = head
+		_has_seat = true
+	_move_to(recentred_origin(head, eye))
+
+
+func _move_to(origin: Transform3D) -> void:
+	transform = origin
 	if is_inside_tree():
 		reset_physics_interpolation()
 

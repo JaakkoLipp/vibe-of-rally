@@ -314,6 +314,8 @@ func _lesson(s: int) -> void:
 func _sit_in(id: StringName, vr: bool, automatic := false) -> void:
 	Settings.reset()
 	Settings.auto_gears = automatic
+	# Keys have no analog clutch.
+	Settings.auto_clutch = not vr
 	ended = 0
 	said.clear()
 	world = Node3D.new()

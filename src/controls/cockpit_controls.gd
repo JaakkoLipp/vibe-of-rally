@@ -35,6 +35,9 @@ var grinding := false
 var _lost: Array[bool] = [false, false]
 var _knob_offset := Vector2.ZERO
 var _brake_offset := 0.0
+## What suspend() took from each hand, to give back if it is still there and still gripping.
+var _resume: PackedInt32Array = [NONE, NONE]
+var _resume_gear := 0
 
 
 func setup(for_car: Car, cockpit: CockpitLayout) -> void:
@@ -46,10 +49,14 @@ func setup(for_car: Car, cockpit: CockpitLayout) -> void:
 	gate.blocked.connect(_on_gate_blocked)
 
 
+## The same setting again changes nothing: it is applied after every option in the menu.
 func set_toggle_grip(on: bool) -> void:
-	for l in latches:
-		l.toggle = on
-		l.drop()
+	for h in 2:
+		if latches[h].toggle == on:
+			continue
+		latches[h].toggle = on
+		latches[h].drop()
+		_resume[h] = NONE
 
 
 ## Call every rendered frame, so the wheel never lags the hands.
@@ -95,6 +102,17 @@ func release_all() -> void:
 	for h in 2:
 		_let_go(h)
 		latches[h].drop()
+		_resume[h] = NONE
+
+
+## The menu is up and the hands are free. A hand that still grips (or had latched on) takes its control
+## again on the next update, if it has not gone elsewhere.
+func suspend() -> void:
+	for h in 2:
+		if holding[h] != NONE:
+			_resume[h] = holding[h]
+			_resume_gear = gate.gear
+		_let_go(h)
 
 
 ## Where the glove goes while it holds something.
@@ -127,6 +145,13 @@ func _update_hold(h: int, hand: HandState) -> void:
 		_lost[h] = holding[h] != NONE
 		return
 	latch.update(hand.grip)
+	if _resume[h] != NONE:
+		var was := _resume[h]
+		_resume[h] = NONE
+		if latch.holding:
+			if not _give_back(h, was, hand):
+				latch.drop()
+			return
 	if holding[h] != NONE:
 		if _lost[h]:
 			_lost[h] = false
@@ -157,6 +182,18 @@ func _update_hold(h: int, hand: HandState) -> void:
 		HANDBRAKE:
 			_brake_offset = handbrake - _brake_pull(hand.position)
 	grabbed.emit(h, what)
+
+
+func _give_back(h: int, what: int, hand: HandState) -> bool:
+	# The car was reset behind the menu: a hand on the lever would put the old gear back.
+	if what != WHEEL and holding.has(what) or what == SHIFTER and car.input.gear_request != _resume_gear:
+		return false
+	holding[h] = what
+	if not _take_up_again(h, hand):
+		holding[h] = NONE
+		return false
+	grabbed.emit(h, what)
+	return true
 
 
 ## A hand seen again may be elsewhere. It takes hold from there, unless that is too far off.

@@ -36,6 +36,7 @@ func test_cup_from_start_to_trophy() -> void:
 
 func test_time_trial_keeps_the_ghost() -> void:
 	await _open()
+	Settings.auto_clutch = true
 	await _start(Settings.Mode.TIME_TRIAL)
 	check(world.cars.size() == 1, "alone on the track")
 	await _to_green()
@@ -97,6 +98,8 @@ func test_school_and_leaving_it() -> void:
 func test_pad_and_every_car() -> void:
 	await _open(Settings.Mode.TEST_PAD)
 	check(world.race == null and world.cars.size() == 1, "the pad has no race")
+	# This drives with no clutch.
+	Settings.auto_clutch = true
 	for id: StringName in [&"hatch", &"turbo"]:
 		Settings.car_id = id
 		Settings.winter = not Settings.winter

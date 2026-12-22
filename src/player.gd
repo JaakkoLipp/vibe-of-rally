@@ -24,13 +24,14 @@ var driving := false:
 		driving = value
 		keyboard.enabled = value and not vr
 		if not value and car != null:
-			controls.release_all()
+			controls.suspend()
 			car.input.throttle = 0.0
 			car.input.brake = 0.0
 			car.input.clutch = 0.0
 			car.input.quick_handbrake = false
 
 var _empty := HandState.new()
+var _auto_gears := false
 var _levels: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 
 
@@ -62,14 +63,18 @@ func setup(for_car: Car, in_vr: bool) -> void:
 			gloves.append(glove)
 	controls.gear_clicked.connect(func(h: int) -> void: haptics.click(h, 1.0))
 	controls.grabbed.connect(func(h: int, _what: int) -> void: haptics.click(h, 0.45))
+	_auto_gears = Settings.auto_gears
 	apply_settings()
-	recenter()
+	rig.sit(car.spec.eye)
 
 
 func apply_settings() -> void:
 	controls.set_toggle_grip(Settings.grip_toggle)
-	# Keys have no analog clutch, so the flat screen starts with the automatic one. F1 switches it.
-	car.input.auto_clutch = Settings.auto_clutch or Settings.auto_gears or not vr
+	# A gearbox switched off while backing up must not keep the pedals swapped for later.
+	if _auto_gears != Settings.auto_gears:
+		_auto_gears = Settings.auto_gears
+		auto_shift.setup(car)
+	car.input.auto_clutch = Settings.auto_clutch or Settings.auto_gears
 	car.steer_range = deg_to_rad(Settings.steering_range)
 
 
