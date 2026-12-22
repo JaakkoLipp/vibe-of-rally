@@ -4,9 +4,9 @@ extends Node3D
 ## shadows and the static collision. Built once when a race starts.
 
 ## Most collision boxes for barriers, buildings and trunks together.
-const MAX_BOXES := 250
+const MAX_BOXES := 1600
 ## Trunks further than this from the road edge cannot be reached in a race and get no box.
-const TRUNK_REACH := 9.5
+const TRUNK_REACH := 45.0
 
 var track: Track
 var terrain: TrackMesh
@@ -139,15 +139,16 @@ func collision_boxes() -> Array:
 			if edge < TRUNK_REACH:
 				near.append([edge, item.at, item.size, kind])
 	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	var taken: Array[Vector3] = []
+	var taken := {}
 	for entry: Array in near:
 		if out.size() >= MAX_BOXES:
 			break
 		var at: Vector3 = entry[1]
 		# Trunks that almost touch share a box.
-		if taken.any(func(p: Vector3) -> bool: return p.distance_squared_to(at) < 1.0):
+		var spot := Vector2i(floori(at.x), floori(at.z))
+		if taken.has(spot):
 			continue
-		taken.append(at)
+		taken[spot] = true
 		var size: float = entry[2]
 		var wide := size * (1.6 if entry[3] == Scatter.Kind.ROCK else 0.5)
 		var tall := size * (0.8 if entry[3] == Scatter.Kind.ROCK else 3.0)

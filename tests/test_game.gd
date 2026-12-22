@@ -8,7 +8,20 @@ func test_race_from_menu_to_racing() -> void:
 	await _open(Settings.Mode.RACE)
 	check(game.menu.is_open and tree.paused, "starts in the main menu, paused")
 	check(game.cars.size() == 6, "six cars on the grid")
+	check(game.race.position_of(0) == 6, "the player starts sixth, not %d" % game.race.position_of(0))
+	# The skill chosen in the menu must reach the drivers.
+	Settings.level = 2
+	Settings.readout = true
 	game.menu.chosen.emit(&"start", null)
+	await _until(func() -> bool: return not game._busy and game.race.state == Race.State.COUNTDOWN, 20.0)
+	check(game.race.drivers[1].level == 2, "opponents drive at the chosen skill")
+	game.menu.chosen.emit(&"readout", true)
+	check(game.readout.is_processing(), "the readout still runs after a rebuild")
+	# Pausing during the countdown shows the menu alone.
+	await _until(func() -> bool: return game.panel.visible, 5.0)
+	game._on_menu_button()
+	check(not game.panel.visible, "no countdown text over the menu")
+	game.menu.chosen.emit(&"resume", null)
 	await _until(func() -> bool: return game.race.state == Race.State.RACING, 12.0)
 	check(game.race.state == Race.State.RACING, "the lights go green")
 	check(game.player.driving, "the player has the controls")
@@ -27,6 +40,13 @@ func test_race_from_menu_to_racing() -> void:
 	game.menu.chosen.emit(&"back_on_road", null)
 	await ticks(60)
 	check(game.cars[0].global_basis.y.y > 0.9, "back on the road, on four wheels")
+	# A straight after the finish is the handbrake, not "continue".
+	game._on_over()
+	game._on_confirm()
+	await ticks(5)
+	check(not game._busy and game.panel.visible, "the results stay up")
+	game._racing = true
+	game.panel.hide_text()
 	game.menu.chosen.emit(&"main_menu", null)
 	await _until(func() -> bool: return not game._busy and game.menu.is_open, 20.0)
 	check(tree.paused and game.race.state == Race.State.GRID, "back in the menu with a fresh grid")

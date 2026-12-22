@@ -250,7 +250,7 @@ func _clutch(dt: float) -> void:
 			engagement = move_toward(engagement, goal, dt * (12.0 if goal < engagement else 2.5))
 	else:
 		# A wide, soft bite so a thumbstick can feather it.
-		goal = 0.0 if input.quick_handbrake else pow(clampf((0.92 - input.clutch) / 0.72, 0.0, 1.0), 2.5)
+		goal = 0.0 if input.quick_handbrake or frozen else pow(clampf((0.92 - input.clutch) / 0.72, 0.0, 1.0), 2.5)
 		engagement = move_toward(engagement, goal, dt * 25.0)
 	if not engine.running:
 		var free := input.auto_clutch or gear == 0 or engagement < 0.15

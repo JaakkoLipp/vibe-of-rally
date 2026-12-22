@@ -6,6 +6,8 @@ extends Node
 signal light(count: int)
 signal go
 signal car_finished(i: int)
+## Car i came back to the road further along than it drove, and was put back where it left.
+signal cut(i: int)
 signal over
 
 enum State { GRID, COUNTDOWN, RACING, FINISHED }
@@ -17,6 +19,8 @@ const MARK := 10.0
 const FLIPPED_TIME := 2.5
 const STALLED_TIME := 7.0
 const FAR := 45.0
+## This close to the road edge still counts as the track.
+const VERGE := 5.0
 
 var state := State.GRID
 var track: Track
@@ -39,6 +43,9 @@ var _hold := 0.0
 var _finish_order: Array[int] = []
 var _retired: PackedByteArray = []
 var _marks: PackedFloat32Array = []
+## Where on the lap each car's timer is, and how far the car has driven since it left the road there.
+var _s: PackedFloat32Array = []
+var _astray: PackedFloat32Array = []
 var _hint: PackedInt32Array = []
 var _good: PackedFloat32Array = []
 var _flipped: PackedFloat32Array = []
@@ -79,6 +86,9 @@ func setup(t: Track, race_cars: Array[Car], race_drivers: Array[AiDriver], lap_c
 	_flipped.fill(0.0)
 	_stall.resize(n)
 	_stall.fill(0.0)
+	_s.resize(n)
+	_astray.resize(n)
+	_astray.fill(0.0)
 	_stall_at.resize(n)
 	_stall_at.fill(-INF)
 	timers.clear()
@@ -95,9 +105,12 @@ func setup(t: Track, race_cars: Array[Car], race_drivers: Array[AiDriver], lap_c
 		names.append(drivers[i].profile.name if drivers[i] != null else "You")
 		order.append(i)
 		_good[i] = t.locate(car.global_position).x
+		_s[i] = _good[i]
 		if drivers[i] != null:
 			drivers[i].cool_down = false
 			drivers[i].reset()
+	if slots.size() == n:
+		order.sort_custom(func(a: int, b: int) -> bool: return slots[a] < slots[b])
 
 
 func start_countdown() -> void:
@@ -185,7 +198,10 @@ func _follow(i: int, dt: float) -> void:
 	var at := track.locate(car.global_position, _hint[i])
 	_hint[i] = int(at.z)
 	var was := timer.finished
-	timer.update(at.x, dt)
+	if not _advance(i, at, dt):
+		cut.emit(i)
+		rescue(i)
+		return
 	while timer.progress >= _marks.size() * MARK:
 		_marks.append(time)
 	if timer.finished and not was:
@@ -214,19 +230,46 @@ func _follow(i: int, dt: float) -> void:
 		rescue(i)
 
 
+## Moves the timer of car i along. Off the road it stands still. False if the car took a short cut: it is
+## back on the road, but further along than it has driven.
+func _advance(i: int, at: Vector3, dt: float) -> bool:
+	if absf(at.y) > track.half_width[_hint[i]] + VERGE:
+		_astray[i] += cars[i].linear_velocity.length() * dt
+		timers[i].update(_s[i], dt)
+		return true
+	var gain := wrapf(at.x - _s[i], -track.length * 0.5, track.length * 0.5)
+	if gain > _astray[i] * 1.1 + 8.0:
+		timers[i].update(_s[i], dt)
+		return false
+	# In short steps, because the timer takes a long one for a jump.
+	while gain > 10.0:
+		gain -= 10.0
+		timers[i].update(at.x - gain, 0.0)
+	timers[i].update(at.x, dt)
+	_s[i] = at.x
+	_astray[i] = 0.0
+	return true
+
+
 ## Puts car i back where it was last going well: on the road, the right way, at rest and clear of the others.
 func rescue(i: int) -> void:
+	if state == State.GRID or state == State.COUNTDOWN:
+		return
 	var car := cars[i]
 	var s := _good[i]
 	var d := 0.0
 	var found := false
-	for back in 12:
+	for back in 16:
 		s = fposmod(_good[i] - back * 6.0, track.length)
 		for side: float in [0.0, -2.6, 2.6]:
 			var p := track.point(s, side)
 			var free := true
-			for other in _active:
-				if other != car and is_instance_valid(other) and other.global_position.distance_to(p) < 6.0:
+			for j in cars.size():
+				if j == i or _retired[j] == 1 or not is_instance_valid(cars[j]):
+					continue
+				# Not on top of a car, nor right in front of one at speed.
+				if cars[j].global_position.distance_to(p) < 6.0 \
+						or fposmod(s - _s[j], track.length) < 6.0 + maxf(cars[j].speed, 0.0):
 					free = false
 					break
 			if free:
@@ -239,6 +282,9 @@ func rescue(i: int) -> void:
 	xform.origin.y += 0.05
 	car.reset_to(xform)
 	_hint[i] = -1
+	_s[i] = s
+	_astray[i] = 0.0
+	timers[i].update(s, 0.0)
 	_flipped[i] = 0.0
 	_stall[i] = 0.0
 	_stall_at[i] = timers[i].progress

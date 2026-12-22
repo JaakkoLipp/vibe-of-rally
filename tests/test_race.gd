@@ -85,8 +85,9 @@ func test_lights_then_go() -> void:
 	while race.state == Race.State.COUNTDOWN and t < 10.0:
 		await tree.physics_frame
 		t += TICK
-		# The player floors it on the grid.
+		# The player floors it in first gear and lets the clutch up: a jump start, if the grid lets go.
 		cars[3].input.throttle = 1.0
+		cars[3].input.gear_request = 1
 		for i in cars.size():
 			if race.state == Race.State.COUNTDOWN:
 				moved = maxf(moved, cars[i].global_position.distance_to(from[i]))
@@ -96,7 +97,8 @@ func test_lights_then_go() -> void:
 	check(t > 5.3 and t < 6.9, "go after %.2f s" % t)
 	check(moved < 0.1, "moved %.2f m before go" % moved)
 	check(revs > 2500.0, "revs on the grid %.0f" % revs)
-	cars[3].input.throttle = 0.0
+	cars[3].input.clear()
+	cars[3].input.clutch = 1.0
 	await ticks(360)
 	var player_moved := cars[3].global_position.distance_to(from[3])
 	check(player_moved < 1.0, "player left alone, moved %.1f" % player_moved)
@@ -243,6 +245,50 @@ func test_player_parked_backwards_and_gone() -> void:
 	await ticks(30)
 	check(overs[0] == 1 and race.state == Race.State.FINISHED, "race over once the player has gone")
 	check(race.results().size() == 3, "still listed")
+	await _clear()
+
+
+## Moves the car in a straight line, as if driven at 20 m/s, and lets race control look at every step.
+## Stops when race control puts the car back.
+func _tow(car: Car, to: Vector3) -> void:
+	var from := car.global_position
+	var way := to - from
+	var steps := int(way.length() / 20.0 / TICK)
+	var rescued := race.rescues[0]
+	for k in steps:
+		if race.rescues[0] != rescued:
+			return
+		var x := Transform3D(Basis.looking_at(Vector3(way.x, 0.0, way.z)), from + way * (k + 1.0) / steps)
+		x.origin.y = track.ground.height_at(x.origin.x, x.origin.z)
+		car.reset_to(x)
+		car.linear_velocity = way.normalized() * 20.0
+		# Race control looks before the car works this out itself.
+		car.local_velocity = Vector3(0.0, 0.0, -20.0)
+		await tree.physics_frame
+
+
+func test_short_cut_goes_back() -> void:
+	_build(false, 1, 4, 0)
+	var cuts := [0]
+	race.cut.connect(func(_i: int) -> void: cuts[0] += 1)
+	await _start()
+	var car := cars[0]
+	# Up to the gravel, then straight across the infield: 210 m driven for 300 m of lap.
+	for s in range(0, 577, 12):
+		await _tow(car, track.point(s, 0.0))
+	near(race.timers[0].progress, 576.0, 12.0, "timed along the road")
+	check(cuts[0] == 0, "driving the road is no cut")
+	await _tow(car, track.point(872.0, 0.0))
+	check(cuts[0] == 1 and race.rescues[0] == 1, "the short cut is caught (%d)" % cuts[0])
+	# The straight line runs along the road edge until about 625 m.
+	near(track.locate(car.global_position).x, 605.0, 35.0, "back where it left the road")
+	check(race.timers[0].progress < 650.0, "no distance gained: %.0f" % race.timers[0].progress)
+	# Running wide and coming back is nobody's business.
+	await _tow(car, track.point(600.0, 0.0))
+	await _tow(car, track.point(612.0, 16.0))
+	await _tow(car, track.point(640.0, 0.0))
+	check(cuts[0] == 1 and race.rescues[0] == 1, "running wide is fine")
+	near(race.timers[0].progress, 640.0, 12.0, "and the timer catches up")
 	await _clear()
 
 

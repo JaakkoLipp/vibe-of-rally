@@ -197,6 +197,24 @@ func test_recenter() -> void:
 	rig.free()
 
 
+## A rig made while the headset is on, as after every restart, has to know where the head is at once.
+func test_recenter_new_rig_with_headset() -> void:
+	var head := XRPositionalTracker.new()
+	head.type = XRServer.TRACKER_HEAD
+	head.name = &"head"
+	var pose := Transform3D(Basis(Vector3.UP, 0.7), Vector3(0.3, 1.2, -0.5))
+	head.set_pose(&"default", pose, Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+	XRServer.add_tracker(head)
+	var eye := Vector3(-0.36, 1.1, 0.28)
+	var rig := PlayerRig.new()
+	tree.root.add_child(rig)
+	rig.recenter(eye)
+	near((rig.transform * pose).origin.distance_to(eye), 0.0, 0.001, "eye on the seat")
+	near((rig.transform * pose).basis.z.distance_to(Vector3.BACK), 0.0, 0.001, "facing forward")
+	rig.queue_free()
+	XRServer.remove_tracker(head)
+
+
 func test_dead_zones_and_haptics() -> void:
 	near(PlayerRig.trigger_value(0.0), 0.0, 0.001, "trigger rest")
 	near(PlayerRig.trigger_value(0.04), 0.0, 0.001, "trigger dead zone")

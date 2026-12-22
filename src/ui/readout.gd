@@ -38,7 +38,7 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_EXIT_TREE:
+	if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_EXIT_TREE or what == NOTIFICATION_ENTER_TREE:
 		_apply_visibility(what == NOTIFICATION_EXIT_TREE)
 
 

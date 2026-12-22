@@ -82,7 +82,7 @@ func recenter(eye: Vector3) -> void:
 	_pending_eye = eye
 	if _pending:
 		return
-	transform = recentred_origin(camera.transform, eye)
+	transform = recentred_origin(_head_pose(), eye)
 	if is_inside_tree():
 		reset_physics_interpolation()
 
@@ -120,6 +120,13 @@ static func clutch_value(stick_at: Vector2) -> float:
 
 static func pulse_due(now_ms: int, last_ms: int, amplitude: float) -> bool:
 	return amplitude > 0.02 and now_ms - last_ms >= PULSE_GAP_MS
+
+
+## Straight from the tracker: a camera that has just been made may not have heard of the head yet.
+func _head_pose() -> Transform3D:
+	var head := XRServer.get_tracker(&"head") as XRPositionalTracker
+	var head_pose := head.get_pose(&"default") if head != null else null
+	return head_pose.get_adjusted_transform() if head_pose != null else camera.transform
 
 
 func _head_known() -> bool:

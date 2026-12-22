@@ -74,6 +74,9 @@ func setup(for_car: Car, cockpit: CockpitControls, player: bool) -> void:
 	var loops := Synth.engine_set(car.spec)
 	var on: Array[AudioStreamWAV] = loops["on"]
 	var off: Array[AudioStreamWAV] = loops["off"]
+	# The tires swap these in while driving. Making one then would cost several frames.
+	for n: StringName in [&"squeal", &"gravel", &"snow"]:
+		Synth.sound(n)
 	if is_player:
 		ensure_cabin_bus()
 		for band in on.size():

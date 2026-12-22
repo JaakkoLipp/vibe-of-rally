@@ -170,8 +170,13 @@ func update(dt: float, cars: Array[Car]) -> void:
 		return
 	input.handbrake = 0.0
 	if _go_wait > 0.0:
+		# Not awake yet: hold the car in first, whatever the pedals did before a rescue.
 		_go_wait -= dt
+		input.throttle = _throttle
 		input.brake = 0.0
+		input.handbrake = 1.0
+		input.gear_request = 1
+		input.steer_target = 0.0
 		return
 	var basis := car.global_basis
 	var forward := -basis.z

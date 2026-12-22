@@ -22,7 +22,13 @@ var bodies: Array[CarBody] = []
 ## The player's car as others see it, for the chase camera on a flat screen.
 var outside: CarBody
 
+## Where the player waits while a world is built: no floor, no car, just the text.
+var _lobby := XROrigin3D.new()
+var _lobby_camera := XRCamera3D.new()
 var _scenery_key := ""
+var _built_level := -1
+## Ignores the button for a moment after the finish, so a handbrake on A does not skip the results.
+var _results_age := 0.0
 var _busy := false
 var _board: PackedStringArray = ["", "", ""]
 var _board_clock := 0.0
@@ -40,9 +46,17 @@ func _ready() -> void:
 			player.recenter())
 	session.focus_changed.connect(_on_focus)
 	menu.chosen.connect(_on_menu)
+	_lobby.position.y = -1000.0
+	_lobby.add_child(_lobby_camera)
 	_apply_settings()
 	await _build()
 	_open_main()
+
+
+func _exit_tree() -> void:
+	# Outside the tree most of the time, so nobody else frees it.
+	if _lobby.get_parent() == null:
+		_lobby.free()
 
 
 func _apply_settings() -> void:
@@ -59,16 +73,21 @@ func _apply_settings() -> void:
 func _build() -> void:
 	_busy = true
 	_racing = false
-	panel.show_text("LOADING")
-	# Let the text reach the screen before the work starts.
-	await get_tree().process_frame
-	await get_tree().process_frame
 	for node: Node in [menu, panel, readout]:
 		if node.get_parent() != null:
 			node.get_parent().remove_child(node)
-	if world != null:
-		world.queue_free()
+	add_child(_lobby)
+	_lobby.current = true
+	_lobby_camera.make_current()
+	_lobby.add_child(panel)
+	panel.position = Vector3(0.0, 0.0, -0.9)
+	panel.show_text("LOADING")
+	# Let the text reach the screen before the work starts.
+	for i in 3:
 		await get_tree().process_frame
+	_lobby.remove_child(panel)
+	if world != null:
+		world.free()
 	cars.clear()
 	bodies.clear()
 	race = null
@@ -89,6 +108,9 @@ func _build() -> void:
 	player = Player.new()
 	world.add_child(player)
 	player.setup(cars[0], vr)
+	player.rig.current = true
+	player.rig.camera.make_current()
+	remove_child(_lobby)
 	if not vr:
 		var view := FlatView.new()
 		world.add_child(view)
@@ -166,6 +188,7 @@ func _add_car(spec: CarSpec, slot: int, pad: bool) -> void:
 
 
 func _build_race(spec: CarSpec) -> void:
+	_built_level = Settings.level
 	var drivers: Array[AiDriver] = [null]
 	if cars.size() > 1:
 		var line := RacingLine.build(track, spec)
@@ -185,6 +208,7 @@ func _build_race(spec: CarSpec) -> void:
 	race.light.connect(_on_light)
 	race.go.connect(_on_go)
 	race.over.connect(_on_over)
+	race.cut.connect(_on_cut)
 	race.timers[0].lap_done.connect(_on_lap)
 
 
@@ -214,7 +238,8 @@ func _start() -> void:
 func _needs_build() -> bool:
 	var key := "%s %s" % ["pad" if Settings.mode == Settings.Mode.TEST_PAD else "loop", Settings.winter]
 	var count := 6 if Settings.mode == Settings.Mode.RACE else 1
-	return key != _scenery_key or cars.size() != count or cars[0].spec.id != Settings.car_id
+	return key != _scenery_key or cars.size() != count or cars[0].spec.id != Settings.car_id \
+			or count > 1 and _built_level != Settings.level
 
 
 func _on_menu(action: StringName, _value: Variant) -> void:
@@ -258,8 +283,14 @@ func _on_menu_button() -> void:
 	elif panel.visible and not _racing:
 		_on_confirm()
 	else:
-		_pause(true)
-		menu.open(GameMenu.Kind.PAUSE)
+		_open_pause()
+
+
+func _open_pause() -> void:
+	_pause(true)
+	# The countdown or a lap time would shine through the menu.
+	panel.hide_text()
+	menu.open(GameMenu.Kind.PAUSE)
 
 
 func _on_confirm() -> void:
@@ -267,7 +298,7 @@ func _on_confirm() -> void:
 		return
 	if menu.is_open:
 		menu.activate()
-	elif not _racing and panel.visible:
+	elif not _racing and panel.visible and _results_age > 1.5:
 		# Leaves the results.
 		await _build()
 		_open_main()
@@ -276,8 +307,7 @@ func _on_confirm() -> void:
 func _on_focus(on: bool) -> void:
 	# Headset off or the system menu up: pause a running race.
 	if not on and not _busy and not menu.is_open and _racing:
-		_pause(true)
-		menu.open(GameMenu.Kind.PAUSE)
+		_open_pause()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -298,8 +328,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _on_light(count: int) -> void:
 	sounds.beep(false)
 	scenery.set_lights(count, false)
-	panel.show_text("%s" % " ".join(PackedStringArray(range(count).map(func(_i: int) -> String: return "O")))
-			, "Clutch down, first gear" if not cars[0].input.auto_clutch else "First gear")
+	# The gantry shows the lights. The dash may be too far below to notice that the car is in neutral.
+	if cars[0].gear == 0:
+		panel.show_text("", "First gear" if cars[0].input.auto_clutch else "Clutch down, first gear")
+	else:
+		panel.hide_text()
 
 
 func _on_go() -> void:
@@ -313,12 +346,19 @@ func _on_lap(number: int, time: float) -> void:
 	panel.show_text(clock(time), "Best lap" if best and number > 1 else "Lap %d" % number, 2.5)
 
 
+func _on_cut(i: int) -> void:
+	if i == 0:
+		sounds.beep(false)
+		panel.show_text("SHORT CUT", "Back to where you left the road", 2.5)
+
+
 func _on_over() -> void:
 	_racing = false
-	var text := ""
+	_results_age = 0.0
+	var rows: Array[PackedStringArray] = []
 	for r in race.results():
-		text += "%d   %s   %s\n" % [r["position"], r["name"], clock(r["total"]) if r["finished"] else "still racing"]
-	panel.show_text("P%d" % race.position_of(0), text + "\n" + ("A: continue" if vr else "Enter: continue"))
+		rows.append(PackedStringArray([str(r["position"]), r["name"], clock(r["total"]) if r["finished"] else "still racing"]))
+	panel.show_table("P%d" % race.position_of(0), rows, "A: continue" if vr else "Enter: continue")
 
 
 func _on_view(chase: bool) -> void:
@@ -337,6 +377,7 @@ static func clock(seconds: float) -> String:
 func _process(dt: float) -> void:
 	if _busy or player == null:
 		return
+	_results_age += dt
 	for i in cars.size():
 		bodies[i].shade = scenery.shade_at(cars[i].global_position)
 	player.cockpit.shade = bodies[0].shade

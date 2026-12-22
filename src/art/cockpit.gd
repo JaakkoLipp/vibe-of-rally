@@ -106,6 +106,8 @@ func setup(for_car: Car, with_controls: CockpitControls, livery: int) -> void:
 	layout = controls.layout if controls.layout != null else layout_for(car.spec)
 	shape = cabin(car.spec)
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	# The light on the cockpit follows the car, also when the car is put on the grid behind the menu.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
 	var parts := CockpitParts.new(car.spec, layout, shape, livery)
 	body = _part(parts.build())

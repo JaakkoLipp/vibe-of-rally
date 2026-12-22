@@ -48,7 +48,10 @@ func _go() -> void:
 	print("  physics ms: median %.2f  95%% %.2f  99.9%% %.2f | scripts per frame ms: median %.2f  95%% %.2f" % [
 			physics[physics.size() / 2], physics[int(physics.size() * 0.95)], physics[int(physics.size() * 0.999)],
 			frame[frame.size() / 2], frame[int(frame.size() * 0.95)]])
-	print("  results panel: ", game.panel.visible, " ", game.panel._title.text, " | ", game.panel._body.text.replace("\n", " / "))
+	print("  results panel: ", game.panel.visible, " ", game.panel._title.text)
+	print("  table: ", game.panel._columns[1].text.replace("\n", ", "), " | ", game.panel._columns[2].text.replace("\n", ", "))
+	for i in 240:
+		await process_frame
 	game._on_confirm()
 	for i in 600:
 		await process_frame
