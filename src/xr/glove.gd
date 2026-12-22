@@ -8,6 +8,7 @@ extends Node3D
 const BACK := Color(0.82, 0.19, 0.09)
 const LEATHER := Color(0.34, 0.25, 0.19)
 const TRIM := Color(0.93, 0.89, 0.80)
+const LINING := Color(0.09, 0.07, 0.08)
 ## Fixed light baked into the colours, so the shape reads even on an unlit material.
 const LIGHT := Vector3(0.35, 0.85, 0.40)
 
@@ -99,6 +100,8 @@ func _build_pose(t: float) -> void:
 	_segment(Vector3(0.029, 0.038, 0.003), Vector3(0.029, 0.075, 0.004), across, 0.029, 0.018, LEATHER)
 	_segment(Vector3(0.029, 0.064, 0.004), Vector3(0.029, 0.112, 0.006), across, 0.031, 0.021, BACK)
 	_segment(Vector3(0.029, 0.078, 0.005), Vector3(0.029, 0.088, 0.005), across, 0.033, 0.023, TRIM)
+	# Dark lining in the end of the cuff, so it reads as an open glove.
+	_segment(Vector3(0.029, 0.098, 0.005), Vector3(0.029, 0.1155, 0.006), across, 0.0265, 0.0170, LINING)
 	# Index to little finger. Angles are from "straight on" towards the palm.
 	var lengths: Array[float] = [0.043, 0.048, 0.045, 0.036]
 	for i in 4:

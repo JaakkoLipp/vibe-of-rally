@@ -22,8 +22,8 @@ void vertex() {
 	vec3 normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	v_car = (to_car * vec4(world, 1.0)).xyz;
 	// Inside, light comes from the windows: less from above, more from the sides and front.
-	vec3 room = mix(ground_light, sky_light, 0.45 + 0.2 * normal.y) * 0.72;
-	v_ambient = mix(room * COLOR.r, vec3(1.0), COLOR.g);
+	vec3 room = mix(ground_light, sky_light, 0.62 + 0.26 * normal.y) * 1.25;
+	v_ambient = mix(room * mix(0.25, 1.0, COLOR.r), vec3(1.0), COLOR.g);
 	v_sun = sun_colour * sun_at(normal) * (1.0 - shade) * (1.0 - COLOR.g);
 }
 

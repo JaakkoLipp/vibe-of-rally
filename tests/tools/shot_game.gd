@@ -1,0 +1,61 @@
+extends SceneTree
+## Pictures of the real game. args: car season mode (race/pad), then track fractions 0..1 to look from the seat.
+
+const OUT := "res://build/shots/"
+
+var _name := ""
+
+
+func _initialize() -> void:
+	_go.call_deferred()
+
+
+func _snap(tag: String) -> void:
+	for i in 3:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(OUT + _name + "_" + tag + ".png")
+	print("%s_%s  draws %d  triangles %d" % [_name, tag,
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+
+
+func _go() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
+	var a := OS.get_cmdline_user_args()
+	Settings.path = "user://shot_settings.cfg"
+	Settings.reset()
+	Settings.car_id = StringName(a[0])
+	Settings.winter = a[1] == "winter"
+	Settings.mode = Settings.Mode.TEST_PAD if a[2] == "pad" else Settings.Mode.RACE
+	Settings.save_file()
+	_name = "%s_%s" % [a[0], a[1]]
+	var game: Node = (load("res://src/main.tscn") as PackedScene).instantiate()
+	root.add_child(game)
+	while game._busy or not game.menu.is_open:
+		await process_frame
+	await _snap("menu")
+	game.menu.close()
+	if game.track == null:
+		await _snap("pad")
+		quit()
+		return
+	var me: Car = game.cars[0]
+	await _snap("grid")
+	# Put the field round each point, player last, and take the picture from the seat and from behind.
+	for k in range(3, a.size()):
+		var at := float(a[k]) * game.track.length
+		for i in 6:
+			game.cars[i].reset_to(game.track.pose(at + (0.0 if i == 0 else 9.0 * i), (0.0 if i == 0 else (i % 2 * 3.0 - 1.5))))
+		game.player.rig.camera.make_current()
+		await _snap("%s_seat" % a[k])
+		var view := Camera3D.new()
+		view.fov = 60
+		root.add_child(view)
+		var back := me.global_basis.z
+		view.global_position = me.global_position + back * 7.0 + Vector3.UP * 2.6 + me.global_basis.x * 2.0
+		view.look_at(me.global_position - back * 8.0 + Vector3.UP * 0.6)
+		view.make_current()
+		await _snap("%s_chase" % a[k])
+		view.queue_free()
+	quit()

@@ -847,8 +847,6 @@ static func _roof_parts(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 	b.paint(&"ink", 0.3)
 	b.text(str(NUMBERS[livery]), Vector3.ZERO, 0.17)
 	b.place(Vector3.ZERO)
-	b.paint(&"black", 0.5)
-	b.rod(Vector3(d.tw * 0.55, d.H - 0.03, d.rt - 0.1), Vector3(d.tw * 0.55, d.H + 0.25, d.rt + 0.06), 0.006, 0.003, 3)
 
 
 static func body_mesh(spec: CarSpec, livery: int, is_player: bool, lod: int) -> ArrayMesh:
