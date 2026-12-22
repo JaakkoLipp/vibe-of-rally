@@ -1,0 +1,355 @@
+class_name GameMenu
+extends Node3D
+## The in-world menu: flat quads and Label3D, about 0.9 m wide, meant to hang 1.2 m from the eyes.
+## Value rows write Settings and then report `chosen(key, value)`; button rows report `chosen(action, null)`.
+## It draws over the cockpit, so the car never cuts through it.
+
+signal chosen(action: StringName, value: Variant)
+
+enum Kind { MAIN, PAUSE }
+enum Page { MAIN, PAUSE, OPTIONS }
+
+const WIDTH := 0.92
+const ROW := 0.068
+const ROWS := 9
+const PANEL := Color(0.055, 0.065, 0.085, 0.97)
+const BAND := Color(0.80, 0.19, 0.10, 0.99)
+const MARK := Color(1.0, 0.76, 0.18, 0.99)
+const TEXT := Color(0.97, 0.96, 0.93)
+const DIM := Color(0.74, 0.77, 0.82)
+const INK := Color(0.05, 0.05, 0.07)
+const STICK_ON := 0.6
+const REPEAT_FIRST := 0.42
+const REPEAT_NEXT := 0.14
+
+var is_open := false
+var page := Page.MAIN
+var selected := 0
+
+var _kind := Kind.MAIN
+var _rows: Array[Dictionary] = []
+var _cars: Array[StringName] = []
+var _car_titles: PackedStringArray = []
+var _title: Label3D
+var _help: Label3D
+var _names: Array[Label3D] = []
+var _values: Array[Label3D] = []
+var _mark: MeshInstance3D
+var _back: MeshInstance3D
+var _band: MeshInstance3D
+var _stick := Vector2i.ZERO
+var _stick_clock := 0.0
+var _stick_armed := false
+
+static var _font: Font
+
+
+func _init() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	visible = false
+	_back = panel_quad(Vector2(WIDTH, 1.0), PANEL, 10)
+	_band = panel_quad(Vector2(WIDTH, 0.115), BAND, 11)
+	_mark = panel_quad(Vector2(WIDTH - 0.04, ROW * 0.94), MARK, 11)
+	for quad in [_back, _band, _mark]:
+		add_child(quad)
+	_title = panel_label(0.062, TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	_help = panel_label(0.031, DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	_help.width = (WIDTH - 0.08) / _help.pixel_size
+	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_title)
+	add_child(_help)
+	for i in ROWS:
+		var name_label := panel_label(0.043, TEXT, HORIZONTAL_ALIGNMENT_LEFT)
+		var value_label := panel_label(0.043, TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
+		add_child(name_label)
+		add_child(value_label)
+		_names.append(name_label)
+		_values.append(value_label)
+
+
+func open(kind: Kind) -> void:
+	_kind = kind
+	_cars = Settings.car_ids()
+	_car_titles.clear()
+	for id in _cars:
+		var spec := load("%s/%s.tres" % [Settings.CAR_DIR, id]) as CarSpec
+		_car_titles.append(spec.title if spec != null and spec.title != "" else String(id).capitalize())
+	is_open = true
+	visible = true
+	# A stick already pushed (the clutch) must be let go before it moves the cursor.
+	_stick_armed = false
+	_show_page(Page.MAIN if kind == Kind.MAIN else Page.PAUSE)
+
+
+func close() -> void:
+	if not is_open:
+		return
+	is_open = false
+	visible = false
+	Settings.save_file()
+
+
+## x: change the value (right is +1). y: move the cursor (down is +1).
+func navigate(dir: Vector2i) -> void:
+	if not is_open:
+		return
+	if dir.y != 0:
+		selected = posmod(selected + signi(dir.y), _rows.size())
+		_refresh()
+	elif dir.x != 0:
+		_change(signi(dir.x))
+
+
+func activate() -> void:
+	if not is_open:
+		return
+	var row := _rows[selected]
+	if row.has("options"):
+		_change(1)
+		return
+	var id: StringName = row["id"]
+	match id:
+		&"options":
+			_show_page(Page.OPTIONS)
+		&"back":
+			back()
+		_:
+			if id == &"start":
+				Settings.save_file()
+			chosen.emit(id, null)
+
+
+## B button or Escape: up one page; from the pause page, back to driving.
+func back() -> void:
+	if not is_open:
+		return
+	if page == Page.OPTIONS:
+		Settings.save_file()
+		var from := Page.MAIN if _kind == Kind.MAIN else Page.PAUSE
+		_show_page(from)
+		selected = _row_index(&"options")
+		_refresh()
+	elif page == Page.PAUSE:
+		chosen.emit(&"resume", null)
+
+
+## Feed the thumbstick every frame (OpenXR: y up is positive).
+func stick(at: Vector2, dt: float) -> void:
+	var dir := Vector2i.ZERO
+	if maxf(absf(at.x), absf(at.y)) > STICK_ON:
+		dir = Vector2i(int(signf(at.x)), 0) if absf(at.x) > absf(at.y) else Vector2i(0, -int(signf(at.y)))
+	if dir == Vector2i.ZERO:
+		if at.length() < 0.3:
+			_stick_armed = true
+			_stick = Vector2i.ZERO
+		return
+	if not _stick_armed:
+		return
+	if dir != _stick:
+		_stick = dir
+		_stick_clock = REPEAT_FIRST
+		navigate(dir)
+		return
+	_stick_clock -= dt
+	if _stick_clock <= 0.0:
+		_stick_clock = REPEAT_NEXT
+		navigate(dir)
+
+
+func row_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for row in _rows:
+		ids.append(row["id"])
+	return ids
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if not is_open or key == null or not key.pressed:
+		return
+	var code := key.physical_keycode
+	if code == KEY_UP or code == KEY_W:
+		navigate(Vector2i(0, -1))
+	elif code == KEY_DOWN or code == KEY_S:
+		navigate(Vector2i(0, 1))
+	elif code == KEY_LEFT or code == KEY_A:
+		navigate(Vector2i(-1, 0))
+	elif code == KEY_RIGHT or code == KEY_D:
+		navigate(Vector2i(1, 0))
+	elif (code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE) and not key.echo:
+		activate()
+	elif (code == KEY_ESCAPE or code == KEY_BACKSPACE) and not key.echo:
+		back()
+	else:
+		return
+	if is_inside_tree():
+		get_viewport().set_input_as_handled()
+
+
+func _change(step: int) -> void:
+	var row := _rows[selected]
+	if not row.has("options"):
+		return
+	var id: StringName = row["id"]
+	var options: Array = row["options"]
+	var at := posmod(_option_index(id, options) + step, options.size())
+	Settings.set_value(id, options[at])
+	_refresh()
+	chosen.emit(id, Settings.get_value(id))
+
+
+func _option_index(id: StringName, options: Array) -> int:
+	var now: Variant = Settings.get_value(id)
+	if id != &"volume":
+		return maxi(options.find(now), 0)
+	return clampi(roundi(float(now) * 10.0), 0, 10)
+
+
+func _show_page(which: Page) -> void:
+	page = which
+	match which:
+		Page.MAIN:
+			_rows = [
+				_option(&"mode", "Mode", [0, 1, 2], ["Race", "Time trial", "Test pad"],
+						"Race five drivers, chase your own lap time, or play on open tarmac."),
+				_option(&"car_id", "Car", _cars, _car_titles, "The car you drive."),
+				_option(&"winter", "Season", [false, true], ["Summer", "Winter"],
+						"Winter covers the same road in snow."),
+				_option(&"level", "Skill", [0, 1, 2], ["Easy", "Medium", "Hard"], "How fast the other drivers are."),
+				_button(&"start", "Start", "Get in and go."),
+				_button(&"options", "Options", "Controls, picture and sound."),
+				_button(&"quit", "Quit", "Leave the game."),
+			]
+		Page.PAUSE:
+			_rows = [
+				_button(&"resume", "Resume", "Back to driving."),
+				_button(&"back_on_road", "Back on the road", "Stuck or upside down: put the car on the road."),
+				_button(&"restart", "Restart", "Start again from the grid."),
+				_button(&"options", "Options", "Controls, picture and sound."),
+				_button(&"main_menu", "Main menu", "Change car, season or mode."),
+				_button(&"quit", "Quit", "Leave the game."),
+			]
+		Page.OPTIONS:
+			var volumes := []
+			var percents := []
+			for i in 11:
+				volumes.append(i / 10.0)
+				percents.append("%d %%" % (i * 10))
+			_rows = [
+				_option(&"grip_toggle", "Grip", [false, true], ["Hold", "Toggle"],
+						"Hold the grip button to hang on, or press once to grab and again to let go."),
+				_option(&"auto_clutch", "Clutch", [false, true], ["Manual", "Automatic"],
+						"Manual: push the left stick down for the clutch."),
+				_option(&"steering_range", "Steering", Settings.STEERING_RANGES,
+						["360°", "540°", "720°", "900°"], "Turn of the wheel from lock to lock."),
+				_option(&"refresh_rate", "Refresh rate", Settings.REFRESH_RATES, ["120 Hz", "90 Hz"],
+						"90 Hz leaves more time per frame."),
+				_option(&"image_mode", "Image", [0, 1, 2, 3],
+						["MSAA 4x", "MSAA 2x", "Foveated low", "Foveated high"],
+						"MSAA: clean edges. Foveated: faster, softer away from where you look."),
+				_option(&"readout", "Readout", [false, true], ["Off", "On"], "Show frame times."),
+				_option(&"volume", "Volume", volumes, percents, "Loudness of everything."),
+				_button(&"back", "Back", "Keep these and go back."),
+			]
+	_title.text = ["Vibe of Rally", "Paused", "Options"][which]
+	selected = _row_index(&"start") if which == Page.MAIN else 0
+	_refresh()
+
+
+func _row_index(id: StringName) -> int:
+	return maxi(row_ids().find(id), 0)
+
+
+func _button(id: StringName, text: String, help: String) -> Dictionary:
+	return {"id": id, "text": text, "help": help}
+
+
+func _option(id: StringName, text: String, options: Array, labels: Array, help: String) -> Dictionary:
+	return {"id": id, "text": text, "help": help, "options": options, "labels": labels}
+
+
+func _refresh() -> void:
+	var count := _rows.size()
+	var height := 0.135 + count * ROW + 0.135
+	var top := height * 0.5
+	(_back.mesh as QuadMesh).size.y = height
+	_band.position = Vector3(0.0, top - 0.0575, 0.001)
+	_title.position = Vector3(0.0, top - 0.0575, 0.004)
+	for i in ROWS:
+		var used := i < count
+		_names[i].visible = used
+		_values[i].visible = used
+		if not used:
+			continue
+		var row := _rows[i]
+		var y := top - 0.140 - (i + 0.5) * ROW
+		var on := i == selected
+		var buttonlike := not row.has("options")
+		_names[i].text = row["text"]
+		_names[i].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if buttonlike else HORIZONTAL_ALIGNMENT_LEFT
+		_names[i].position = Vector3(0.0 if buttonlike else -WIDTH * 0.5 + 0.05, y, 0.004)
+		_values[i].position = Vector3(WIDTH * 0.5 - 0.05, y, 0.004)
+		var value := ""
+		if not buttonlike:
+			var labels: Array = Array(row["labels"])
+			var at := _option_index(row["id"], row["options"])
+			value = labels[at] if at < labels.size() else ""
+			if on:
+				value = "‹  %s  ›" % value
+		_values[i].text = value
+		_names[i].modulate = INK if on else TEXT
+		_values[i].modulate = INK if on else TEXT
+		if on:
+			_mark.position = Vector3(0.0, y, 0.002)
+	_help.text = _rows[selected]["help"]
+	_help.position = Vector3(0.0, -top + 0.062, 0.004)
+
+
+## A distance-field copy of the built-in font: edges stay sharp at any distance and angle.
+static func sharp_font() -> Font:
+	if _font == null:
+		var base := ThemeDB.fallback_font as FontFile
+		if base == null:
+			return ThemeDB.fallback_font
+		var copy := base.duplicate() as FontFile
+		copy.multichannel_signed_distance_field = true
+		copy.msdf_pixel_range = 8
+		copy.msdf_size = 48
+		copy.clear_cache()
+		_font = copy
+	return _font
+
+
+## `height` is the font size in metres. Shared with Readout.
+static func panel_label(height: float, color: Color, align: HorizontalAlignment) -> Label3D:
+	var label := Label3D.new()
+	label.font = sharp_font()
+	label.font_size = 64
+	label.pixel_size = height / 64.0
+	label.outline_size = 0
+	label.modulate = color
+	label.horizontal_alignment = align
+	# Left- and right-aligned text starts at the node, so rows line up.
+	label.no_depth_test = true
+	label.render_priority = 13
+	label.outline_render_priority = 12
+	return label
+
+
+## Transparent so that it sorts by priority over the world, like the text on it.
+static func panel_quad(size: Vector2, color: Color, priority: int) -> MeshInstance3D:
+	var quad := QuadMesh.new()
+	quad.size = size
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = color
+	material.no_depth_test = true
+	material.render_priority = priority
+	material.disable_fog = true
+	quad.material = material
+	var node := MeshInstance3D.new()
+	node.mesh = quad
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return node
