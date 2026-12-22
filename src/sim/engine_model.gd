@@ -52,10 +52,14 @@ func torque(rpm: float, throttle: float, dt: float) -> float:
 		var goal := throttle * smoothstep(spec.spool_rpm.x, spec.spool_rpm.y, rpm)
 		var time := spec.spool_time if goal > boost else 0.2
 		boost += (goal - boost) * minf(1.0, dt / time)
-		power *= lerpf(spec.off_boost, 1.0, boost)
+		# At low revs the curve holds hardly any boost, so there is hardly any to miss.
+		var missing := clampf((rpm - spec.spool_rpm.x) / 2000.0 + 0.6, 0.0, 1.0)
+		power *= lerpf(lerpf(1.0, spec.off_boost, missing), 1.0, boost)
 	# Idle air valve: opens as revs drop below idle, up to a limit. A dumped clutch beats it.
 	var idle := clampf(0.12 + (spec.idle_rpm - rpm) * 0.0012, 0.0, 0.3)
-	var open := maxf(throttle, idle)
+	# A small opening already fills the cylinders at low revs, so part throttle pulls harder there.
+	var pull := pow(throttle, lerpf(0.4, 1.0, clampf(rpm / (spec.redline * 0.6), 0.0, 1.0)))
+	var open := maxf(pull, idle)
 	if cutting:
 		open = 0.0
 	return (power + drag) * open - drag

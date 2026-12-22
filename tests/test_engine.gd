@@ -45,9 +45,6 @@ func test_limiter_caps_revs() -> void:
 
 
 func test_turbo_lag() -> void:
-	if not ResourceLoader.exists("res://data/cars/turbo.tres"):
-		check(true, "car 3 not there yet")
-		return
 	var e := _engine("turbo")
 	var first := e.torque(4500.0, 1.0, 0.01)
 	var last := first
@@ -57,3 +54,20 @@ func test_turbo_lag() -> void:
 		time += 0.01
 	check(last > first * 1.4, "boost adds torque: %.0f to %.0f" % [first, last])
 	check(time > 0.25 and time < 1.5, "boost takes %.2f s to build" % time)
+
+
+## Without boost the turbo is a plain two litre: enough to pull away, flat until the turbo wakes up.
+func test_turbo_off_boost() -> void:
+	var e := _engine("turbo")
+	for rpm in range(1500, 4001, 500):
+		e.boost = 0.0
+		var t := e.torque(rpm, 1.0, 0.0)
+		check(t > 110.0 and t < 190.0, "off boost at %d rpm: %.0f Nm" % [rpm, t])
+
+
+func test_part_throttle_pulls_at_low_revs() -> void:
+	var e := _engine("coupe")
+	var low := e.torque(1500.0, 0.4, 0.0) / e.torque(1500.0, 1.0, 0.0)
+	var high := e.torque(6000.0, 0.4, 0.0) / e.torque(6000.0, 1.0, 0.0)
+	check(low > 0.5, "40 %% throttle at 1500 rpm gives %.0f %% torque" % (low * 100.0))
+	check(high < 0.4, "40 %% throttle at 6000 rpm gives %.0f %% torque" % (high * 100.0))

@@ -251,4 +251,5 @@ func test_endless() -> void:
 	await _start()
 	await _run_until(func() -> bool: return race.timers[0].last > 0.0 and race.timers[0].lap == 2, 90.0)
 	check(race.timers[0].lap == 2 and not race.timers[0].finished, "time trial runs on")
+	check(race.results()[0]["finished"] == false, "a car on the track has no finish time")
 	await _clear()

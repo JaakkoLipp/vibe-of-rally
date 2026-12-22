@@ -317,7 +317,7 @@ func _on_over() -> void:
 	_racing = false
 	var text := ""
 	for r in race.results():
-		text += "%d   %s   %s\n" % [r["position"], r["name"], clock(r["total"]) if r["total"] > 0.0 else "still racing"]
+		text += "%d   %s   %s\n" % [r["position"], r["name"], clock(r["total"]) if r["finished"] else "still racing"]
 	panel.show_text("P%d" % race.position_of(0), text + "\n" + ("A: continue" if vr else "Enter: continue"))
 
 

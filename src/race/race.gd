@@ -131,7 +131,7 @@ func results() -> Array[Dictionary]:
 	for p in order.size():
 		var i := order[p]
 		rows.append({"name": names[i], "position": p + 1, "total": timers[i].total, "best": timers[i].best,
-				"gap": gap_to_leader(i)})
+				"gap": gap_to_leader(i), "finished": timers[i].finished})
 	return rows
 
 
