@@ -240,6 +240,9 @@ func _look(cars: Array[Car]) -> void:
 	var half := track.half_width[_hint] - EDGE
 	var low := -half
 	var high := half
+	# The part of that which cars right beside us take.
+	var side_low := -half
+	var side_high := half
 	var cap := INF
 	var goal := own
 	var passing := false
@@ -273,9 +276,11 @@ func _look(cars: Array[Car]) -> void:
 			# Alongside: keep our side of them.
 			if absf(apart) > 0.9:
 				if apart > 0.0:
-					low = maxf(low, od + SIDE + 0.3)
+					side_low = maxf(side_low, od + SIDE + 0.3)
 				else:
-					high = minf(high, od - SIDE - 0.3)
+					side_high = minf(side_high, od - SIDE - 0.3)
+				low = maxf(low, side_low)
+				high = minf(high, side_high)
 				if ds > 1.5 and absf(apart) < SIDE - 0.3:
 					cap = minf(cap, along - 0.5)
 				continue
@@ -350,8 +355,8 @@ func _look(cars: Array[Car]) -> void:
 	if _want_back and not behind:
 		_reverse = 2.2
 		recoveries += 1
-	if low > -half or high < half:
-		cap = minf(cap, _squeezed(low, high, v))
+	if side_low > -half or side_high < half:
+		cap = minf(cap, _squeezed(side_low, side_high, v))
 	_speed_cap = cap
 	_room_low = low
 	_room_high = high
@@ -509,6 +514,11 @@ func _pedals(dt: float, v: float) -> void:
 	var wide := (own_offset(_s) + shift - _d) * signf(-line.curvature[i])
 	if absf(line.curvature[i]) > 0.012 and wide < -1.0:
 		wanted *= maxf(0.85, 1.0 + (wide + 1.0) * 0.06)
+	# Well off our own path and on the way over the edge: slow down for as much as it would overshoot.
+	if absf(own_offset(_s) + shift - _d) > 1.2:
+		var out := car.linear_velocity.dot(track.right[i])
+		var soon_at := absf(_d + out * 0.8) if out * _d > 0.0 else absf(_d)
+		wanted *= clampf(1.0 - (soon_at - track.half_width[i] + 0.4) * 0.15, 0.45, 1.0)
 	wanted = minf(wanted, _speed_cap)
 	target_speed = wanted
 	var slope := (soon * soon - here * here) / 8.0 if wanted >= here * factor - 0.01 else 0.0
@@ -535,6 +545,9 @@ func _pedals(dt: float, v: float) -> void:
 				1.1 * mu * spec.mass * spec.wheel_radius / spec.brake_torque)
 		_abs = clampf(_abs + (-5.0 if worst_slip > 1.35 and v > 3.0 else 2.0) * dt, 0.4, 1.0)
 		brake *= _abs
+		# Tires that are busy turning have little left for braking. Asking for more spins the car.
+		var turning := minf(absf(v * car.angular_velocity.dot(car.global_basis.y)) / mu, 1.0)
+		brake = minf(brake, maxf(0.2, sqrt(1.0 - turning * turning)) * mu * spec.mass * spec.wheel_radius / spec.brake_torque)
 	else:
 		var ratio := absf(spec.ratio(car.gear if car.gear > 0 else 1))
 		var full := _engine.full_torque(car.rpm) * ratio * spec.efficiency / spec.wheel_radius / spec.mass
