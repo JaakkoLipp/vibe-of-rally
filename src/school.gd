@@ -8,7 +8,7 @@ signal finished
 enum Step { WHEEL, CLUTCH, FIRST, AWAY, STEER, SECOND, STOP, HANDBRAKE, REVERSE, DONE }
 
 ## Seconds a thing has to stay true before it counts.
-const HOLD: Array[float] = [0.4, 0.4, 0.25, 0.5, 0.2, 0.25, 0.4, 0.15, 0.4]
+const HOLD: Array[float] = [0.4, 0.4, 0.25, 0.5, 0.2, 0.25, 0.3, 0.15, 0.4]
 ## A needed control has to be gone this long before the school goes back to it.
 const LOST := 0.7
 const PRAISE := 0.9
@@ -194,8 +194,9 @@ func _watch_motion() -> void:
 		_turned += wrapf(yaw - _yaw, -PI, PI)
 		_turn_low = minf(_turn_low, _turned)
 		_turn_high = maxf(_turn_high, _turned)
-		if car.input.brake > 0.3:
-			_braked = true
+	# Also when sliding backwards out of a spin: a stop is a stop.
+	if absf(car.speed) > 1.5 and car.input.brake > 0.3:
+		_braked = true
 	_peak = maxf(_peak, car.speed)
 	_place = at
 	_yaw = yaw
@@ -244,7 +245,8 @@ func _met(s: int, asked: bool) -> bool:
 		Step.HANDBRAKE:
 			return car.speed > 3.0 and (car.input.quick_handbrake or car.input.handbrake > 0.4)
 		Step.REVERSE:
-			return car.gear < 0 and car.speed < -0.8
+			# The automatic gearbox backs up by itself after a long stop. That is not yet a lesson learnt.
+			return car.gear < 0 and car.speed < -0.8 and (asked or not Settings.auto_gears)
 	return false
 
 
@@ -276,7 +278,7 @@ func _missing() -> Step:
 		return Step.WHEEL
 	if step == Step.FIRST and not car.input.auto_clutch and car.gear == 0 and car.input.clutch < 0.3:
 		return Step.CLUTCH
-	if step == Step.AWAY and car.gear <= 0:
+	if step == Step.AWAY and car.gear <= 0 and not Settings.auto_gears:
 		return Step.FIRST
 	return Step.DONE
 
@@ -286,6 +288,8 @@ func _applies(s: int) -> bool:
 		return _player.vr
 	if s == Step.CLUTCH:
 		return not _player.car.input.auto_clutch
+	if s == Step.FIRST or s == Step.SECOND:
+		return not Settings.auto_gears
 	return true
 
 
@@ -337,6 +341,8 @@ func _hands(hint: bool) -> String:
 	if _wants_speed():
 		if manual:
 			return "Get rolling: 1st gear, right trigger,\nthen let the clutch up slowly."
+		if Settings.auto_gears:
+			return "Get rolling: squeeze the right trigger."
 		return "Get rolling: a forward gear,\nthen squeeze the right trigger."
 	match step:
 		Step.WHEEL:
@@ -399,6 +405,8 @@ func _reverse_hands(manual: bool, sequential: bool, hint: bool) -> String:
 	var car := _player.car
 	if car.gear >= 0 and car.speed > 1.0:
 		return "Reverse next. Brake to a stop."
+	if Settings.auto_gears:
+		return "Stand still and keep the left trigger\nsqueezed: the car backs up."
 	if car.gear >= 0:
 		var clutch := "Clutch down. " if manual else ""
 		if sequential:
@@ -415,7 +423,7 @@ func _keys(hint: bool) -> String:
 	var car := _player.car
 	var manual := not car.input.auto_clutch
 	if _wants_speed():
-		return "Get rolling: E for a gear, then hold W."
+		return "Get rolling: hold W." if Settings.auto_gears else "Get rolling: E for a gear, then hold W."
 	match step:
 		Step.CLUTCH:
 			return "Hold Shift: the clutch."
@@ -440,6 +448,8 @@ func _keys(hint: bool) -> String:
 		Step.REVERSE:
 			if car.gear >= 0 and car.speed > 1.0:
 				return "Reverse next. Hold S to stop."
+			if Settings.auto_gears:
+				return "Stand still and keep S pressed:\nthe car backs up."
 			if car.gear >= 0:
 				return "Reverse: tap Q until the dash says R."
 			return "Hold W to back up."
@@ -467,7 +477,7 @@ func _point() -> void:
 				return
 		Step.REVERSE: target = -1
 	var gear := controls.gate.gear
-	if target == 99 or gear == target or _wants_speed() or target < 0 and car.speed > 1.0:
+	if target == 99 or Settings.auto_gears or gear == target or _wants_speed() or target < 0 and car.speed > 1.0:
 		guide.clear()
 		return
 	guide.show_lever(layout, controls.gate.sequential, gear, target, controls.holding.has(CockpitControls.SHIFTER))

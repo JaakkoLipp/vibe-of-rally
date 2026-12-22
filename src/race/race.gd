@@ -169,6 +169,8 @@ func _physics_process(dt: float) -> void:
 			for car in _active:
 				if is_instance_valid(car):
 					car.frozen = false
+					# The freeze held it. Drivers who are pulling it say so again in the same tick.
+					car.input.handbrake = 0.0
 			go.emit()
 		_drive(dt)
 		return

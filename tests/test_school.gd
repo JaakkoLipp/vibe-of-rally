@@ -269,6 +269,27 @@ func _play_vr(id: StringName) -> void:
 	await _finish("%s VR" % id)
 
 
+func test_keyboard_automatic_whole_school() -> void:
+	await _sit_in(&"coupe", false, true)
+	check(school.lesson_count() == 5, "no gear lessons with automatic gears, got %d" % school.lesson_count())
+	await _lesson(School.Step.AWAY)
+	await _keys(2.5, true)
+	await _lesson(School.Step.STEER)
+	await _keys(5.0, true, false, 1.0)
+	await _lesson(School.Step.STOP)
+	await _keys(1.5, true)
+	await _keys(5.0, false, true)
+	await _lesson(School.Step.HANDBRAKE)
+	await _keys(4.0, true)
+	await _keys(0.7, false, false, 1.0, true)
+	await _lesson(School.Step.REVERSE)
+	# The same key stops the car and then backs it up.
+	await _keys(9.0, false, true)
+	await _finish("coupe automatic")
+	for line in said:
+		check(not line.contains("gear") and not line.contains("Tap"), "nothing about gears: %s" % line)
+
+
 func _finish(who: String) -> void:
 	for i in 1200:
 		if ended > 0:
@@ -290,8 +311,9 @@ func _lesson(s: int) -> void:
 	check(school.step == s, "expected lesson %d, at %d: %s" % [s, school.step, school.text])
 
 
-func _sit_in(id: StringName, vr: bool) -> void:
+func _sit_in(id: StringName, vr: bool, automatic := false) -> void:
 	Settings.reset()
+	Settings.auto_gears = automatic
 	ended = 0
 	said.clear()
 	world = Node3D.new()
@@ -328,6 +350,7 @@ func _sit_in(id: StringName, vr: bool) -> void:
 
 
 func _leave() -> void:
+	Settings.reset()
 	school.stop()
 	world.queue_free()
 	await _frames(3)

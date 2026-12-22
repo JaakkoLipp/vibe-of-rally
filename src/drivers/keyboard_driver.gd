@@ -17,6 +17,9 @@ var enabled := true:
 			_let_go()
 		enabled = value
 
+## The automatic gearbox is in reverse: the brake key drives backwards and the throttle key brakes.
+var swapped := false
+
 ## -1..1, left positive.
 var _steer := 0.0
 
@@ -54,8 +57,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## One step with the keys given as plain values. `steer` is -1..1, left positive.
 func drive(dt: float, throttle: bool, brake: bool, steer: float, handbrake: bool, clutch: bool) -> void:
 	var input := car.input
-	input.throttle = move_toward(input.throttle, float(throttle), dt * 6.0)
-	input.brake = move_toward(input.brake, float(brake), dt * 6.0)
+	input.throttle = move_toward(input.throttle, float(brake if swapped else throttle), dt * 6.0)
+	input.brake = move_toward(input.brake, float(throttle if swapped else brake), dt * 6.0)
 	# Down fast, up slowly, so letting go of Shift does not dump the clutch.
 	input.clutch = move_toward(input.clutch, float(clutch), dt * (12.0 if clutch else 2.5))
 	input.handbrake = float(handbrake)

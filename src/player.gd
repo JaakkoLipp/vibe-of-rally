@@ -15,6 +15,7 @@ var cockpit: Cockpit
 var controls := CockpitControls.new()
 var haptics := Haptics.new()
 var keyboard := KeyboardDriver.new()
+var auto_shift := AutoShift.new()
 var gloves: Array[Glove] = []
 var vr := false
 ## Off while a menu is open: hands rest, pedals are up.
@@ -52,6 +53,7 @@ func setup(for_car: Car, in_vr: bool) -> void:
 	rig.button_up.connect(_on_button.bind(false))
 	add_child(keyboard)
 	keyboard.setup(car)
+	auto_shift.setup(car)
 	keyboard.enabled = false
 	if vr:
 		for h in 2:
@@ -67,7 +69,7 @@ func setup(for_car: Car, in_vr: bool) -> void:
 func apply_settings() -> void:
 	controls.set_toggle_grip(Settings.grip_toggle)
 	# Keys have no analog clutch, so the flat screen starts with the automatic one. F1 switches it.
-	car.input.auto_clutch = Settings.auto_clutch or not vr
+	car.input.auto_clutch = Settings.auto_clutch or Settings.auto_gears or not vr
 	car.steer_range = deg_to_rad(Settings.steering_range)
 
 
@@ -83,8 +85,9 @@ func _process(dt: float) -> void:
 	if driving and not get_tree().paused:
 		controls.update(left, right, dt)
 		if vr:
-			car.input.throttle = rig.throttle
-			car.input.brake = rig.brake
+			var swap := Settings.auto_gears and auto_shift.swapped
+			car.input.throttle = rig.brake if swap else rig.throttle
+			car.input.brake = rig.throttle if swap else rig.brake
 			car.input.clutch = rig.clutch
 			haptics.update(dt)
 			_levels[0] = haptics.level(0)
@@ -93,6 +96,12 @@ func _process(dt: float) -> void:
 	if vr:
 		_move_glove(0, left, dt)
 		_move_glove(1, right, dt)
+
+
+func _physics_process(dt: float) -> void:
+	keyboard.swapped = Settings.auto_gears and auto_shift.swapped
+	if driving and Settings.auto_gears and not get_tree().paused and car != null:
+		auto_shift.update(dt)
 
 
 func _move_glove(h: int, hand: HandState, dt: float) -> void:
