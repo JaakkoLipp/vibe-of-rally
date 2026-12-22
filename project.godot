@@ -48,3 +48,38 @@ openxr/foveation_level=0
 openxr/foveation_eye_tracked=true
 openxr/foveation_with_subsampled_images=false
 shaders/enabled=true
+
+[shader_globals]
+
+palette={
+"type": "sampler2D",
+"value": ""
+}
+sun_direction={
+"type": "vec3",
+"value": Vector3(0.62, 0.42, 0.66)
+}
+sun_colour={
+"type": "vec3",
+"value": Vector3(0.88, 0.62, 0.31)
+}
+sky_light={
+"type": "vec3",
+"value": Vector3(0.3, 0.3, 0.42)
+}
+ground_light={
+"type": "vec3",
+"value": Vector3(0.16, 0.07, 0.08)
+}
+fog_colour={
+"type": "vec3",
+"value": Vector3(0.87, 0.51, 0.31)
+}
+fog_sun_colour={
+"type": "vec3",
+"value": Vector3(1, 0.76, 0.42)
+}
+fog_shape={
+"type": "vec4",
+"value": Vector4(40, 0.0024, 0.006, 0.94)
+}
