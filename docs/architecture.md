@@ -66,3 +66,38 @@ one-shot `click(hand, strength)`. It never talks to OpenXR; the rig plays it.
 `XrSession` (Node): `start() -> bool`, `set_refresh(hz)`, `set_image_mode(mode)`, signals `recenter_needed`, `focus_changed(on)`.
 `PlayerRig` (XROrigin3D): child of the car. `left`, `right: HandState`, `recenter(eye: Vector3)`, trigger and stick values, button signals.
 `Settings` (static): persistent options. `GameMenu` (Node3D), `Readout` (Node3D): in-world panels made of `Label3D`.
+
+## Full game (interfaces agreed before the work started)
+`TrackDef` gets `id: StringName`, `look: StringName` (`autumn`, `coast`, `canyon`), `blurb: String`. Files: `data/tracks/<id>.tres`,
+ids `loop`, `coast`, `canyon`. `Track.def: TrackDef`.
+`Materials.apply_look(look: StringName, winter: bool)` replaces `apply_season(winter)` (kept as a shorthand for `autumn`).
+
+`Records` (static, `src/race/records.gd`, file `user://records.cfg`):
+- `best_lap(track: StringName, winter: bool, car: StringName) -> float` (0 = none), `submit_lap(track, winter, car, time) -> bool` (true = new best)
+- `best_place(track, winter, level: int) -> int` (0 = none), `submit_place(track, winter, level, place) -> bool`
+- `enum Medal {NONE, BRONZE, SILVER, GOLD}`, `medal_times(line: RacingLine) -> PackedFloat32Array` ([gold, silver, bronze]),
+  `medal_for(time: float, times: PackedFloat32Array) -> Medal`, `trophies() -> int`, `add_trophy(place: int)`
+- `static var path`, so tests can point it elsewhere. A bad file never stops the game.
+`GhostLap` (RefCounted): `time`, `pose_at(t: float) -> Transform3D`, `save_to(path) -> bool`, `static load_from(path) -> GhostLap` (null if bad).
+`GhostRecorder` (RefCounted): `start()`, `sample(car: Car, dt: float)` per physics tick, `finish(time: float) -> GhostLap`.
+`GhostCar` (Node3D): `setup(spec: CarSpec)`, `play(lap: GhostLap)`, `stop()`, `move_to(t: float)` per rendered frame; solid, pale, hides when close.
+`Cup` (RefCounted): `EVENTS: Array[Dictionary]` (`{track, winter}`), `POINTS`, `start(car_id, level)`, `event_index`, `event() -> Dictionary`,
+`finish_event(names_in_order: PackedStringArray)`, `standings() -> Array[Dictionary]` (`{name, points, position}`), `is_over() -> bool`,
+`save()`, `static load_saved() -> Cup` (null if none), `clear_saved()`.
+
+`PaceNotes` (RefCounted): `static build(track: Track) -> PaceNotes`, `notes: Array[Dictionary]` sorted by `s`, each
+`{s, end, kind: Kind, side: int (+1 left, -1 right, 0), severity: int (1 = hairpin .. 6 = flat out), surface: StringName, text: String}`,
+`enum Kind {TURN, CREST, SURFACE}`, `ahead(s: float, count := 2) -> Array[Dictionary]` (adds `distance`), no allocation of new notes.
+`PaceSign` (Node3D): `update(notes: Array[Dictionary], speed: float)`: the next corner as a big arrow, the one after small. Size about
+0.16 x 0.09 m, made to sit on the dash.
+`RaceFeed` (Node): `setup(race: Race, player_index: int)`; signals `place_changed(now: int, before: int)`, `split(delta: float)`,
+`final_lap`, `fastest_lap(who: String, time: float)`, `wrong_way(on: bool)`. `best_splits` can be preset for time trial.
+`Confetti` (Node3D): `burst(at: Vector3)`.
+
+`School` (Node): `setup(player: Player, panel: MessagePanel, sounds: UiSounds)`, `start()`, `stop()`, signals `finished`; works with hands
+in VR and with keys on a flat screen, on the test pad.
+`AutoShift` (RefCounted): `setup(car: Car)`, `update(dt: float)`: writes `car.input.gear_request` (and the clutch through `auto_clutch`).
+
+`TireMarks` (Node3D): `setup(cars: Array[Car], winter: bool)`: marks of all cars, ring buffer, few draw calls.
+`Music` (Node): `play(name: StringName)` (`menu`, `podium`), `stop(fade: float)`, `volume: float`.
+`Ambience` (Node3D): `setup(track: Track or null, winter: bool)`, `cheer(strength: float)`.
