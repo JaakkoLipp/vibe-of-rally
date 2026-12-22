@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="DriverProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/drivers/driver_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+name = "Ines Caldeira"
+style = "Defensive"
+blurb = "Very hard to get past."
+brake_late = 0.45
+corner_speed = 0.985
+line_use = 0.85
+line_bias = 0.2
+throttle_aggression = 0.45
+passing = 0.3
+defending = 1.0
+mistake_rate = 0.03
+smoothness = 0.6

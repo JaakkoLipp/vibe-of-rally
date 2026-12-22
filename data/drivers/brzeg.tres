@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="DriverProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/drivers/driver_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+name = "Tomasz Brzeg"
+style = "Aggressive overtaker"
+blurb = "Sees a gap where there is half of one."
+brake_late = 0.75
+corner_speed = 0.995
+line_use = 0.9
+line_bias = -0.25
+throttle_aggression = 0.9
+passing = 1.0
+defending = 0.4
+mistake_rate = 0.06
+smoothness = 0.3

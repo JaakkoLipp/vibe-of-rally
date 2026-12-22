@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="DriverProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/drivers/driver_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+name = "Maren Holt"
+style = "Smooth and tidy"
+blurb = "Never seems to hurry. Rarely puts a wheel wrong."
+brake_late = 0.35
+corner_speed = 1.01
+line_use = 1.0
+line_bias = 0.0
+throttle_aggression = 0.3
+passing = 0.35
+defending = 0.2
+mistake_rate = 0.015
+smoothness = 0.95

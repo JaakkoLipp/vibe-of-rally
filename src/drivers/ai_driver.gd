@@ -1,0 +1,549 @@
+class_name AiDriver
+extends RefCounted
+## Drives one car through the same CarInput as the player, and through nothing else: it reads the car and the
+## others, and steers, pedals and shifts. It never looks for the player in particular.
+
+## Grip the driver dares to use, per skill level (easy, medium, hard).
+const CORNER_USE: Array[float] = [0.72, 0.83, 0.93]
+const BRAKE_USE: Array[float] = [0.52, 0.64, 0.76]
+const REACTION: Array[float] = [0.45, 0.3, 0.18]
+const MISTAKES: Array[float] = [1.8, 1.0, 0.55]
+## Random aim error in metres.
+const WANDER: Array[float] = [0.35, 0.18, 0.07]
+
+const THINK := 0.04
+## Centre to centre distance side by side: a car's width and 0.6 m.
+const SIDE := 2.3
+const LONG := 4.3
+## Road a car's centre stays inside when off the line.
+const EDGE := 1.05
+
+enum Mistake { NONE, LATE_BRAKE, MISS_APEX, CLUMSY_FOOT, MISSED_GEAR }
+
+var car: Car
+var track: Track
+var line: RacingLine
+var profile: DriverProfile
+var level := 1
+## After the flag: keep going, gently.
+var cool_down := false
+## Mistakes made so far: {s, kind}.
+var mistakes: Array[Dictionary] = []
+## Times it has had to back up or turn round.
+var recoveries := 0
+## Speed it is aiming for now, m/s, and metres it has moved off its own line.
+var target_speed := 0.0
+var shift := 0.0
+
+var _rng := RandomNumberGenerator.new()
+var _engine := EngineModel.new()
+## Speed this driver wants at every sample.
+var _plan: PackedFloat32Array
+## Samples where braking starts.
+var _zones: PackedByteArray
+var _hint := -1
+var _hints: PackedInt32Array
+var _s := 0.0
+var _d := 0.0
+var _driven := 0.0
+var _think := 0.0
+var _go_wait := 0.0
+var _shift_goal := 0.0
+var _speed_cap := INF
+var _room_low := -INF
+var _room_high := INF
+var _throttle := 0.0
+var _brake := 0.0
+var _wheel := 0.0
+var _abs := 1.0
+var _foot := 1.0
+var _gear := 1
+var _gear_wait := 0.0
+var _pass_side := 0.0
+var _pass_hold := 0.0
+var _stuck := 0.0
+var _boxed := 0.0
+var _want_back := false
+var _reverse := 0.0
+var _turning := false
+var _turn_time := 0.0
+var _turn_back := false
+var _mistake := Mistake.NONE
+var _mistake_time := 0.0
+var _zone_last := -1
+var _wander := 0.0
+var _wander_goal := 0.0
+var _wander_time := 0.0
+
+
+func setup(c: Car, t: Track, racing_line: RacingLine, who: DriverProfile, skill: int, seed_value: int) -> void:
+	car = c
+	track = t
+	line = racing_line
+	profile = who
+	level = clampi(skill, 0, 2)
+	_rng.seed = seed_value
+	_engine.setup(c.spec)
+	_think = fposmod(seed_value * 0.0137, THINK)
+	_build_plan()
+	reset()
+
+
+## Forgets what it was doing, after being put back on the road.
+func reset() -> void:
+	_hint = -1
+	_throttle = 0.0
+	_brake = 0.0
+	_wheel = 0.0
+	_abs = 1.0
+	_foot = 1.0
+	_gear = 1
+	_stuck = 0.0
+	_boxed = 0.0
+	_reverse = 0.0
+	_turning = false
+	_mistake = Mistake.NONE
+	_mistake_time = 0.0
+	shift = 0.0
+	_shift_goal = 0.0
+	_speed_cap = INF
+	_go_wait = REACTION[level] * _rng.randf_range(0.7, 1.3)
+
+
+## Planned speed s metres along the lap.
+func plan_at(s: float) -> float:
+	var u := fposmod(s, track.length) / track.step
+	var i := int(u) % track.count
+	return lerpf(_plan[i], _plan[(i + 1) % track.count], u - floorf(u))
+
+
+## Where this driver runs when alone, metres right of the centre.
+func own_offset(s: float) -> float:
+	return line.offset_at(s) * profile.line_use + profile.line_bias
+
+
+func _build_plan() -> void:
+	var n := track.count
+	var use := CORNER_USE[level] * profile.corner_speed * profile.corner_speed
+	var braking := BRAKE_USE[level] * (0.72 + 0.52 * profile.brake_late)
+	_plan.resize(n)
+	_zones.resize(n)
+	for i in n:
+		_plan[i] = line.corner[i] * sqrt(use)
+	for j in range(2 * n - 1, -1, -1):
+		var i := j % n
+		var next := (i + 1) % n
+		var v := _plan[next]
+		var mu := line.grip[i] * 9.81
+		var used := v * v * absf(line.curvature[next]) / mu
+		var slow := mu * braking * sqrt(maxf(0.15, 1.0 - used * used))
+		_plan[i] = minf(_plan[i], sqrt(v * v + 2.0 * slow * track.step))
+	_zones.fill(0)
+	var since := 0
+	for i in n:
+		since += 1
+		if since > 25 and _plan[i] - _plan[(i + 4) % n] > 1.0:
+			_zones[i] = 1
+			since = 0
+
+
+## One physics tick. Call before the car steps.
+func update(dt: float, cars: Array[Car]) -> void:
+	var input := car.input
+	input.auto_clutch = true
+	input.steer_held = true
+	input.quick_handbrake = false
+	input.clutch = 0.0
+	var at := track.locate(car.global_position, _hint)
+	_hint = int(at.z)
+	_s = at.x
+	_d = at.y
+	if car.frozen:
+		# On the grid: first gear, engine held near the launch revs.
+		var goal := car.spec.launch_rpm * (0.85 + 0.15 * profile.throttle_aggression)
+		_throttle = clampf(_throttle + (goal - car.rpm) * 0.00002, 0.05, 0.8)
+		input.throttle = _throttle
+		input.brake = 0.0
+		input.handbrake = 1.0
+		input.gear_request = 1
+		input.steer_target = 0.0
+		return
+	input.handbrake = 0.0
+	if _go_wait > 0.0:
+		_go_wait -= dt
+		input.brake = 0.0
+		return
+	var basis := car.global_basis
+	var forward := -basis.z
+	var v := car.speed
+	var i := _hint
+	var heading := forward.x * track.dir[i].x + forward.z * track.dir[i].z
+	_driven += maxf(0.0, v * heading) * dt
+	_think -= dt
+	if _think <= 0.0:
+		_think += THINK
+		_look(cars)
+	_err(dt)
+	if _recover(dt, heading, forward):
+		return
+	_steer(dt, basis, v)
+	_pedals(dt, v)
+	_gears(dt, v)
+
+
+# --- Traffic ---
+
+func _look(cars: Array[Car]) -> void:
+	if _hints.size() != cars.size():
+		_hints.resize(cars.size())
+		_hints.fill(-1)
+	var v := maxf(0.0, car.speed)
+	var own := own_offset(_s + 6.0 + v * 0.4)
+	var half := track.half_width[_hint] - EDGE
+	var low := -half
+	var high := half
+	var cap := INF
+	var goal := own
+	var passing := false
+	var opening := _driven < 220.0
+	var behind := false
+	_want_back = false
+	var bend := line.curvature_at(_s + 10.0 + v * 1.2)
+	# Positive = the inside of the next bend is to the right.
+	var inside := -signf(bend) if absf(bend) > 0.01 else 0.0
+	_pass_hold -= THINK
+	for k in cars.size():
+		var other := cars[k]
+		if other == car or not is_instance_valid(other):
+			continue
+		var p := other.global_position
+		var dx := p.x - car.global_position.x
+		var dz := p.z - car.global_position.z
+		if dx * dx + dz * dz > 90.0 * 90.0:
+			continue
+		var at := track.locate(p, _hints[k])
+		_hints[k] = int(at.z)
+		var ds := wrapf(at.x - _s, -track.length * 0.5, track.length * 0.5)
+		var od := at.y
+		var along := other.linear_velocity.x * track.dir[_hints[k]].x + other.linear_velocity.z * track.dir[_hints[k]].z
+		var closing := v - along
+		var apart := _d - od
+		# Inside a bend the same stretch of lap is shorter.
+		var bent := track.curvature[posmod(_hint + int(ds * 0.5 / track.step), track.count)]
+		var real := ds * clampf(1.0 + bent * (_d + od) * 0.5, 0.55, 1.3)
+		if absf(real) < LONG + 0.8:
+			# Alongside: keep our side of them.
+			if absf(apart) > 0.9:
+				if apart > 0.0:
+					low = maxf(low, od + SIDE + 0.3)
+				else:
+					high = minf(high, od - SIDE - 0.3)
+				if ds > 1.5 and absf(apart) < SIDE - 0.3:
+					cap = minf(cap, along - 0.5)
+				continue
+		if ds < 0.0 and ds > -11.0 and absf(apart) < SIDE:
+			behind = true
+		if ds > 0.0:
+			var stopped := along < 1.5
+			var reach := 14.0 + v * (0.7 + 0.5 * profile.passing) + maxf(0.0, closing) * (2.5 if stopped else 1.2)
+			if ds > reach:
+				continue
+			var there := own_offset(at.x)
+			var in_way := absf(od - there) < SIDE + 0.5 or absf(od - _d) < SIDE
+			if not in_way:
+				continue
+			var left := od - SIDE - 0.25
+			var right := od + SIDE + 0.25
+			var left_ok := left >= -half
+			var right_ok := right <= half
+			# Faster than them here if only the road were clear.
+			var pace := plan_at(_s + 10.0) - along
+			var wants := stopped or closing > 1.5 - profile.passing \
+					or ds < 16.0 and pace > 3.0 - 2.0 * profile.passing and closing > -1.0
+			if wants and (left_ok or right_ok) and not (opening and not stopped):
+				var side := _pass_side if _pass_hold > 0.0 else 0.0
+				if side < 0.0 and not left_ok or side > 0.0 and not right_ok:
+					side = 0.0
+				if side == 0.0:
+					if not left_ok:
+						side = 1.0
+					elif not right_ok:
+						side = -1.0
+					else:
+						# The nearer side, leaning to the inside of the next bend.
+						var cost_left := absf(left - _d) + (1.2 if inside > 0.0 else 0.0)
+						var cost_right := absf(right - _d) + (1.2 if inside < 0.0 else 0.0)
+						side = -1.0 if cost_left < cost_right else 1.0
+				_pass_side = side
+				_pass_hold = 1.2
+				goal = right if side > 0.0 else left
+				passing = true
+				# Be round them before getting there, whatever the line does.
+				if ds < 9.0 + v * 0.7:
+					if side > 0.0:
+						low = maxf(low, od + SIDE + 0.2)
+					else:
+						high = minf(high, od - SIDE - 0.2)
+			# Until we are clear to one side, do not run into them.
+			if absf(apart) < SIDE - 0.25:
+				var gap := LONG + (1.5 if passing else 2.5 + v * (0.24 if opening else 0.16) * (1.3 - profile.passing))
+				var room := real - gap
+				# acceleration.z is positive while they brake.
+				var slow := maxf(0.0, along - maxf(0.0, other.acceleration.z) * 0.3)
+				var allowed := sqrt(slow * slow + 2.0 * 4.5 * line.grip[_hint] * maxf(0.0, room))
+				if room < 0.0:
+					allowed = maxf(0.0, slow + room * 0.8)
+				if stopped and passing:
+					if ds > LONG + 2.5:
+						# A way round: keep rolling so the wheel can take us past.
+						allowed = maxf(allowed, 4.0)
+					elif absf(v) < 1.0 and _reverse <= 0.0:
+						# Too close to steer round it: give it a moment, then back off.
+						_boxed += THINK
+						if _boxed > 1.2:
+							_boxed = 0.0
+							_want_back = true
+				cap = minf(cap, allowed)
+		elif ds > -16.0 and not passing and closing < -0.5 and profile.defending > 0.5 and inside != 0.0 \
+				and not opening and ds < -LONG - 1.0:
+			# Cover the inside, once, leaving room.
+			goal = lerpf(own, inside * (half - 0.6), (profile.defending - 0.4) * 0.8)
+	# Not into someone waiting behind.
+	if _want_back and not behind:
+		_reverse = 2.2
+		recoveries += 1
+	_speed_cap = cap
+	_room_low = low
+	_room_high = high
+	_shift_goal = goal - own
+
+
+# --- Mistakes ---
+
+func _err(dt: float) -> void:
+	_wander_time -= dt
+	if _wander_time <= 0.0:
+		_wander_time = 1.5
+		_wander_goal = _rng.randf_range(-1.0, 1.0) * WANDER[level] * (1.3 - profile.smoothness * 0.6)
+	_wander = move_toward(_wander, _wander_goal, dt * 0.25)
+	if _mistake != Mistake.NONE:
+		_mistake_time -= dt
+		if _mistake_time <= 0.0:
+			_mistake = Mistake.NONE
+	# Each braking zone is one chance to get it wrong.
+	var z := (_hint + 6) % track.count
+	if z != _zone_last:
+		_zone_last = z
+		if _zones[z] == 1 and not cool_down and _rng.randf() < profile.mistake_rate * MISTAKES[level]:
+			make_mistake(_rng.randi_range(1, 4) as Mistake)
+
+
+## Starts one mistake now. Also used by the tests.
+func make_mistake(kind: Mistake) -> void:
+	_mistake = kind
+	_mistake_time = [0.0, 3.0, 3.5, 2.5, 0.9][kind]
+	mistakes.append({"s": _s, "kind": kind})
+
+
+# --- Recovery ---
+
+## Backs off when stuck and turns round when facing the wrong way. True while doing so.
+func _recover(dt: float, heading: float, forward: Vector3) -> bool:
+	var input := car.input
+	var v := car.speed
+	if not _turning and heading < -0.1 and absf(v) < 8.0:
+		_turning = true
+		_turn_back = false
+		_turn_time = 0.0
+		recoveries += 1
+	if _turning:
+		if heading > 0.8:
+			_turning = false
+			_stuck = 0.0
+			return false
+		var r := track.right[_hint]
+		var outward := (forward.x * r.x + forward.z * r.z) * signf(_d)
+		var edge := absf(_d) > track.half_width[_hint] - 1.0
+		_turn_time += dt
+		# Swap ends at the edge of the road, or when nothing happens.
+		if _turn_time > 0.8 and (edge and (outward > 0.0) != _turn_back or absf(v) < 0.4 and _turn_time > 1.6
+				or _turn_time > 4.0):
+			_turn_back = not _turn_back
+			_turn_time = 0.0
+		# Turn towards the side with more road.
+		var turn := 1.0 if _d > -0.5 else -1.0
+		_drive_at(_turn_back, turn * (-1.0 if _turn_back else 1.0), 0.45)
+		return true
+	if _reverse > 0.0:
+		_reverse -= dt
+		var side := _pass_side if _pass_hold > 0.0 else signf(own_offset(_s + 8.0) - _d)
+		# Backing up with the wheel turned away swings the nose the other way.
+		_drive_at(true, side * 0.6, 0.5)
+		if _reverse <= 0.0:
+			_gear = 1
+		return true
+	var wants := _speed_cap > 1.0 and input.throttle > 0.1 or _speed_cap <= 1.0
+	_stuck = _stuck + dt if absf(v) < 1.0 and wants else maxf(0.0, _stuck - dt)
+	if _stuck > 1.8:
+		_stuck = 0.0
+		_reverse = 1.6
+		recoveries += 1
+	return false
+
+
+## Slow manoeuvring: brake to a stop before changing direction.
+func _drive_at(back: bool, lock: float, throttle: float) -> void:
+	var input := car.input
+	var v := car.speed
+	var wrong := v > 0.8 if back else v < -0.8
+	input.gear_request = -1 if back else 1
+	input.brake = 0.8 if wrong else (0.5 if absf(v) > 4.0 else 0.0)
+	input.throttle = 0.0 if input.brake > 0.0 else throttle
+	_wheel = move_toward(_wheel, lock * car.steer_range * 0.5, 9.0 / 120.0)
+	input.steer_target = _wheel
+	_gear = input.gear_request
+	_throttle = input.throttle
+	_brake = input.brake
+
+
+# --- Wheel and pedals ---
+
+func _steer(dt: float, basis: Basis, v: float) -> void:
+	var speed := absf(v)
+	var reach := clampf(4.0 + 0.3 * speed, 5.0, 18.0)
+	# Passing moves are eased in; getting out of the way is quicker.
+	var rate := 2.2 if absf(_shift_goal) > absf(shift) else 1.2
+	shift = move_toward(shift, _shift_goal, dt * rate)
+	var s := _s + reach
+	var u := fposmod(s, track.length) / track.step
+	var i := int(u) % track.count
+	var j := (i + 1) % track.count
+	var f := u - floorf(u)
+	var half := lerpf(track.half_width[i], track.half_width[j], f)
+	var aim := own_offset(s) + shift + _wander
+	if _mistake == Mistake.MISS_APEX:
+		aim += signf(line.curvature_at(s + 8.0)) * 1.8
+	var edge := half - (EDGE if absf(shift) > 0.2 else 0.6)
+	aim = clampf(aim, minf(maxf(-edge, _room_low), edge), maxf(minf(edge, _room_high), -edge))
+	var target := track.pos[i].lerp(track.pos[j], f) + track.right[i].lerp(track.right[j], f) * aim
+	var to := target - car.global_position
+	var x := to.dot(basis.x)
+	var z := to.dot(basis.z)
+	# Pure pursuit: the circle through the aim point. Left positive.
+	var kappa := -2.0 * x / maxf(x * x + z * z, 4.0)
+	var spec := car.spec
+	var angle := atan(spec.wheelbase * kappa * (1.0 + 0.0012 * speed * speed))
+	var yaw := car.angular_velocity.dot(basis.y)
+	if v > 3.0:
+		angle -= 0.09 * (yaw - v * line.curvature_at(_s + v * 0.15))
+		# The tail stepping out: velocity points away from the nose, so follow it.
+		var slide := atan2(car.local_velocity.x, v)
+		var over := signf(slide) * maxf(0.0, absf(slide) - 0.06)
+		angle -= over * 1.0
+	var lock := car.steer_range * 0.5
+	var goal := clampf(angle / deg_to_rad(spec.max_steer_deg), -1.0, 1.0) * lock
+	var quick := 1.0 if absf(goal - _wheel) > 0.5 else 0.0
+	var tau := lerpf(0.04 + 0.06 * profile.smoothness, 0.03, quick)
+	_wheel = move_toward(_wheel, lerpf(_wheel, goal, minf(1.0, dt / tau)), 11.0 * dt)
+	car.input.steer_target = _wheel
+
+
+func _pedals(dt: float, v: float) -> void:
+	var spec := car.spec
+	var i := _hint
+	var mu := line.grip[i] * 9.81
+	var lead := v * 0.16
+	var late := 0.0
+	if _mistake == Mistake.LATE_BRAKE:
+		late = 9.0
+	var here := plan_at(_s + lead - late)
+	var soon := plan_at(_s + lead - late + 4.0)
+	var factor := 1.0
+	# Off the line the bend is tighter or the surface dirtier.
+	if absf(line.curvature[i]) > 0.012:
+		factor -= minf(0.1, absf(shift) * 0.035)
+	var wanted := here * factor
+	if cool_down:
+		wanted = minf(here * 0.7, 17.0)
+	# Running wide of where we meant to be: back off until it comes back.
+	var wide := (own_offset(_s) + shift - _d) * signf(-line.curvature[i])
+	if absf(line.curvature[i]) > 0.012 and wide < -1.0:
+		wanted *= maxf(0.85, 1.0 + (wide + 1.0) * 0.06)
+	wanted = minf(wanted, _speed_cap)
+	target_speed = wanted
+	var slope := (soon * soon - here * here) / 8.0 if wanted >= here * factor - 0.01 else 0.0
+	var resist := line._drag * v * v + car.wheels[0].surface.rolling_resistance * 9.81 \
+			+ 4.0 * car.wheels[0].surface.plough * v / spec.mass
+	# Held up behind someone, react harder.
+	var accel := slope + (wanted - v) * (4.0 if wanted == _speed_cap else 1.8)
+
+	var throttle := 0.0
+	var brake := 0.0
+	var driven_slip := 0.0
+	var worst_slip := 0.0
+	var front_slip := 0.0
+	for w in car.wheels:
+		if not w.grounded:
+			continue
+		worst_slip = maxf(worst_slip, w.slip_norm)
+		if w.front:
+			front_slip = maxf(front_slip, w.slip_norm)
+		if w.driven_share > 0.0:
+			driven_slip = maxf(driven_slip, w.slip_norm)
+	if accel < -resist - 0.4:
+		brake = clampf((-accel - resist) * spec.mass * spec.wheel_radius / spec.brake_torque, 0.0,
+				1.1 * mu * spec.mass * spec.wheel_radius / spec.brake_torque)
+		_abs = clampf(_abs + (-5.0 if worst_slip > 1.35 and v > 3.0 else 2.0) * dt, 0.4, 1.0)
+		brake *= _abs
+	else:
+		var ratio := absf(spec.ratio(car.gear if car.gear > 0 else 1))
+		var full := _engine.full_torque(car.rpm) * ratio * spec.efficiency / spec.wheel_radius / spec.mass
+		throttle = clampf((accel + resist) / maxf(full, 0.5), 0.0, 1.0)
+		# Cornering leaves less for the engine.
+		var used := minf(1.0, v * v * absf(line.curvature[i]) / mu)
+		var spare := sqrt(1.0 - used * used)
+		# More driven wheels may use more of it, but a strong engine still has to wait for the exit.
+		var share: float = minf(RacingLine.DRIVEN_SHARE[spec.drive], 0.6)
+		throttle = minf(throttle, 0.15 + 0.2 * profile.throttle_aggression + spare * mu * share / maxf(full, 0.5))
+		# Feel for wheelspin and for the tail coming round.
+		var limit := 0.85 + 0.3 * profile.throttle_aggression
+		var feel := clampf(1.0 - (driven_slip - limit) * 1.2, 0.15, 1.0)
+		var slide := absf(atan2(car.local_velocity.x, maxf(v, 4.0)))
+		feel *= clampf(1.0 - (slide - 0.12) * 3.0, 0.25, 1.0)
+		# The fronts ploughing on: power only pushes them wider.
+		feel *= clampf(1.0 - (front_slip - 1.05) * 1.5, 0.3, 1.0)
+		_foot = move_toward(_foot, feel, dt * (8.0 if feel < _foot else 2.5))
+		throttle *= _foot
+	if _mistake == Mistake.CLUMSY_FOOT and brake == 0.0:
+		throttle = 1.0 if fposmod(_mistake_time, 0.9) > 0.35 else 0.0
+	if wanted < 0.5 and v < 2.0:
+		brake = 0.6
+		throttle = 0.0
+	var up := 3.0 + 5.0 * profile.throttle_aggression
+	_throttle = move_toward(_throttle, throttle, dt * (up if throttle > _throttle else 12.0))
+	_brake = move_toward(_brake, brake, dt * (7.0 if brake > _brake else 10.0))
+	car.input.throttle = _throttle if _brake < 0.05 else 0.0
+	car.input.brake = _brake
+
+
+func _gears(dt: float, v: float) -> void:
+	var spec := car.spec
+	_gear_wait -= dt
+	_gear = clampi(_gear, 1, spec.top_gear())
+	if _gear_wait <= 0.0:
+		# Road speed, so spinning wheels do not trigger a change.
+		var per := absf(v) / spec.wheel_radius * Car.RPM
+		if _gear < spec.top_gear() and per * spec.ratio(_gear) > spec.redline * 0.93:
+			_gear += 1
+			_gear_wait = 0.6
+			if _mistake == Mistake.MISSED_GEAR:
+				_gear -= 1
+				car.input.gear_request = 0
+				_gear_wait = 0.1
+				return
+		elif _gear > 1 and per * spec.ratio(_gear - 1) < spec.redline * (0.74 if _brake > 0.1 else 0.66):
+			_gear -= 1
+			_gear_wait = 0.35
+	if _mistake == Mistake.MISSED_GEAR and _mistake_time > 0.3 and car.input.gear_request == 0:
+		return
+	car.input.gear_request = _gear
