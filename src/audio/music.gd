@@ -22,6 +22,8 @@ var _gains := PackedFloat32Array([0.0, 0.0])
 var _targets := PackedFloat32Array([0.0, 0.0])
 var _speeds := PackedFloat32Array([0.0, 0.0])
 var _front := 0
+## Held from the start, so that a change of tune never reads the disk.
+var _tunes := {}
 
 
 func _init() -> void:
@@ -30,6 +32,8 @@ func _init() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_players.append(p)
+	for name: StringName in TUNES:
+		_tunes[name] = load(TUNES[name])
 
 
 func _ready() -> void:
@@ -56,7 +60,7 @@ func play(name: StringName) -> void:
 			_front = back
 		_front = 1 - _front
 		_players[_front].stop()
-		_players[_front].stream = load(TUNES[name])
+		_players[_front].stream = _tunes[name]
 		_names[_front] = name
 		_gains[_front] = 0.0
 		_apply()

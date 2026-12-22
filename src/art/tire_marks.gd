@@ -5,7 +5,8 @@ extends Node3D
 ## A piece is nothing but its transform: basis x = half the width at its start, y = half the width at its end,
 ## z = the way from start to end. The mesh is made so that this gives a trapezoid, and neighbours share an edge.
 
-const CAPACITY := 4096
+## A full buffer draws all of this every frame, six triangles each: about 60 m of history for every car of six.
+const CAPACITY := 3072
 ## Metres of driving per piece.
 const STEP := 0.5
 const STEP_SLIDING := 0.4

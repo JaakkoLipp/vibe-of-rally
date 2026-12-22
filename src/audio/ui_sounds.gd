@@ -9,6 +9,9 @@ var _click := AudioStreamPlayer.new()
 func _init() -> void:
 	add_child(_beep)
 	add_child(_click)
+	# Made now, at loading: the first start beep would otherwise cost a frame on the green light.
+	for name: StringName in [&"beep_low", &"beep_high", &"tick", &"confirm"]:
+		Synth.sound(name)
 
 
 ## The countdown lamps beep low, the start beeps high.

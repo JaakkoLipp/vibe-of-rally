@@ -47,7 +47,10 @@ static func car_shadow() -> ShaderMaterial:
 
 
 static func sky() -> ShaderMaterial:
-	return _shared("sky")
+	var m := _shared("sky")
+	# Drawn last of the solid things, so that only the sky one can see is shaded.
+	m.render_priority = 100
+	return m
 
 
 static func water() -> ShaderMaterial:

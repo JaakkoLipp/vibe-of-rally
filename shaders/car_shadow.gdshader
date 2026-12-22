@@ -7,11 +7,14 @@ instance uniform vec3 sun_in_car = vec3(0.4, 0.4, -0.8);
 instance uniform vec3 body = vec3(0.80, 0.80, 1.95);
 instance uniform vec3 roof = vec3(0.60, 1.28, 0.85);
 instance uniform float strength = 1.0;
+// Where the unit quad goes: centre x, z and size x, z, in car space.
+instance uniform vec4 rect = vec4(0.0, 0.0, 9.0, 11.0);
 uniform vec3 shadow_tint : source_color = vec3(0.20, 0.14, 0.24);
 
 varying vec3 v_car;
 
 void vertex() {
+	VERTEX.xz = rect.xy + VERTEX.xz * rect.zw;
 	v_car = VERTEX;
 }
 

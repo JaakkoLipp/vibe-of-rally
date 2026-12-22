@@ -44,4 +44,8 @@ func _run() -> void:
 			else:
 				failed += 1
 	print("\n%d passed, %d failed" % [passed, failed])
+	# The mixer lets go of stopped sounds in its own time. Quitting sooner reports them as leaked.
+	for i in 5:
+		OS.delay_msec(40)
+		await process_frame
 	quit(1 if failed > 0 or passed == 0 else 0)

@@ -6,6 +6,8 @@ extends Node3D
 ## Distance where the simple body takes over, metres.
 const LOD_AT := 25.0
 const LOD_MARGIN := 1.5
+## The most the shadow can reach from the car's origin, across and along. It blends, so every pixel of it costs.
+const SHADOW_REACH := Vector2(4.5, 5.5)
 
 ## 0 = full sun, 1 = in a baked shadow. Set by the game every frame.
 var shade := 0.0
@@ -23,6 +25,8 @@ var _prev_steer := PackedFloat32Array([0, 0, 0, 0])
 var _steer := PackedFloat32Array([0, 0, 0, 0])
 var _hit := GroundHit.new()
 var _shade_set := -1.0
+## Corners of what casts the shadow, car space.
+var _casters := PackedVector3Array()
 
 static var _meshes := {}
 static var _quad: PlaneMesh
@@ -86,7 +90,8 @@ func setup(of: Car, livery: int, player: bool) -> void:
 
 	if _quad == null:
 		_quad = PlaneMesh.new()
-		_quad.size = Vector2(9.0, 11.0)
+		# One metre square: the shader stretches it over the shadow of the moment.
+		_quad.size = Vector2.ONE
 	_shadow = MeshInstance3D.new()
 	_shadow.name = "Shadow"
 	_shadow.mesh = _quad
@@ -97,9 +102,15 @@ func setup(of: Car, livery: int, player: bool) -> void:
 	add_child(_shadow)
 	var cabin := cabin_shape(spec)
 	var half := spec.body_size * 0.5
-	_shadow.set_instance_shader_parameter(&"body", Vector3(half.x, cabin.sill_y, half.z))
-	_shadow.set_instance_shader_parameter(&"roof", Vector3(cabin.screen_half_width_top + 0.04, spec.body_size.y,
-			maxf(absf(cabin.screen_top_z), absf(cabin.rear_top_z)) + 0.15))
+	var body := Vector3(half.x, cabin.sill_y, half.z)
+	var roof := Vector3(cabin.screen_half_width_top + 0.04, spec.body_size.y,
+			maxf(absf(cabin.screen_top_z), absf(cabin.rear_top_z)) + 0.15)
+	_shadow.set_instance_shader_parameter(&"body", body)
+	_shadow.set_instance_shader_parameter(&"roof", roof)
+	# The two boxes the shader traces, and at last the dark patch on the ground itself.
+	_casters = _corners(Vector3(-body.x, 0.16, -body.z), body)
+	_casters.append_array(_corners(Vector3(-roof.x, body.y - 0.05, -roof.z * 0.75), roof))
+	_casters.append_array(_corners(Vector3(-body.x - 0.08, 0.0, -body.z - 0.03), Vector3(body.x + 0.08, 0.0, body.z + 0.03)))
 
 	_shade_set = -1.0
 	_record()
@@ -176,4 +187,32 @@ func _lay_shadow() -> void:
 	var strength := clampf(1.0 - (above - 0.12) / 1.3, 0.0, 1.0) * (1.0 - 0.65 * clampf(shade, 0.0, 1.0))
 	_shadow.visible = strength > 0.01
 	_shadow.set_instance_shader_parameter(&"strength", strength)
-	_shadow.set_instance_shader_parameter(&"sun_in_car", Materials.sun_direction() * basis)
+	var sun := Materials.sun_direction() * basis
+	_shadow.set_instance_shader_parameter(&"sun_in_car", sun)
+	_fit_shadow(sun)
+
+
+## Shrinks the quad to where the boxes can throw a shadow along this sun.
+func _fit_shadow(sun: Vector3) -> void:
+	var across := sun.x / maxf(sun.y, 0.05)
+	var along := sun.z / maxf(sun.y, 0.05)
+	var low := Vector2(INF, INF)
+	var high := Vector2(-INF, -INF)
+	for c in _casters:
+		var at := Vector2(c.x - across * c.y, c.z - along * c.y)
+		low = low.min(at)
+		high = high.max(at)
+	low = low.max(-SHADOW_REACH)
+	high = high.min(SHADOW_REACH)
+	_shadow.set_instance_shader_parameter(&"rect", Vector4((low.x + high.x) * 0.5, (low.y + high.y) * 0.5,
+			high.x - low.x, high.y - low.y))
+	_shadow.custom_aabb = AABB(Vector3(low.x, -0.05, low.y), Vector3(high.x - low.x, 0.1, high.y - low.y))
+
+
+static func _corners(low: Vector3, high: Vector3) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for x: float in [low.x, high.x]:
+		for y: float in [low.y, high.y]:
+			for z: float in [low.z, high.z]:
+				out.append(Vector3(x, y, z))
+	return out

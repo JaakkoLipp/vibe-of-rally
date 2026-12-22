@@ -1,13 +1,16 @@
 class_name WheelSpray
 extends Node3D
 ## What the wheels throw up: a rolling plume of soft low-poly puffs, and stones or clods when they dig in.
-## Two draw calls per car. A particle is written once, at birth; shaders/spray.gdshader flies it from there.
+## Two draw calls per car at most. A particle is written at birth; shaders/spray.gdshader flies it from there.
+## The living ones are kept at the front of the buffer and only they are drawn.
 
 ## Particles alive at most, per car.
 const PUFFS := 150
 const STONES := 90
 const PUFF_LIFE := 1.1
 const STONE_LIFE := 0.8
+## Frames between clearing out the dead. Until then they are drawn with no size.
+const SWEEP := 8
 
 var car: Car
 ## The player's own car never throws from the front wheels, which would fill the windscreen.
@@ -15,12 +18,10 @@ var is_player := false
 ## Particles born since setup.
 var thrown := 0
 
-var _puffs: MultiMeshInstance3D
-var _stones: MultiMeshInstance3D
-var _puff_next := 0
-var _stone_next := 0
+var _puff_layer: Layer
+var _stone_layer: Layer
 var _clock := 0.0
-var _last_birth := -10.0
+var _until_sweep := 0
 ## Fractions of a particle still owed, per side.
 var _puff_due := PackedFloat32Array([1.0, 1.0])
 var _stone_due := PackedFloat32Array([1.0, 1.0])
@@ -32,6 +33,83 @@ static var _puff_mesh: ArrayMesh
 static var _stone_mesh: ArrayMesh
 static var _puff_material: ShaderMaterial
 static var _stone_material: ShaderMaterial
+
+
+## One buffer of particles, with the copy needed to move them about in it.
+class Layer:
+	var node: MultiMeshInstance3D
+	var multi: MultiMesh
+	var live := 0
+	var transforms: Array[Transform3D] = []
+	var data := PackedColorArray()
+	var dies := PackedFloat32Array()
+	## Seconds of its starting speed a particle travels in its whole life.
+	var carry := 0.0
+	var drag := 0.0
+	## Which to overwrite when the buffer is full.
+	var _oldest := 0
+	## Where they can be: two boxes, the filling one and the one before, each a lifetime long.
+	var _box := AABB()
+	var _box_before := AABB()
+	var _box_until := 0.0
+	var _span := 1.0
+
+	func _init(of: MultiMeshInstance3D, life: float, air_drag: float) -> void:
+		node = of
+		multi = of.multimesh
+		transforms.resize(multi.instance_count)
+		data.resize(multi.instance_count)
+		dies.resize(multi.instance_count)
+		drag = air_drag
+		carry = (1.0 - exp(-drag * life)) / drag
+		_span = life
+
+	func add(xf: Transform3D, custom: Color, death: float) -> void:
+		var i := live
+		if i < transforms.size():
+			live += 1
+		else:
+			i = _oldest
+			_oldest = (_oldest + 1) % transforms.size()
+		_write(i, xf, custom, death)
+		var far := xf.origin + xf.basis.x * carry
+		if _box.size == Vector3.ZERO:
+			_box = AABB(xf.origin, Vector3.ONE * 0.01)
+		_box = _box.expand(xf.origin).expand(far)
+
+	func _write(i: int, xf: Transform3D, custom: Color, death: float) -> void:
+		transforms[i] = xf
+		data[i] = custom
+		dies[i] = death
+		multi.set_instance_transform(i, xf)
+		multi.set_instance_custom_data(i, custom)
+
+	func sweep(clock: float) -> void:
+		var i := live - 1
+		while i >= 0:
+			if dies[i] <= clock:
+				live -= 1
+				if i != live:
+					_write(i, transforms[live], data[live], dies[live])
+			i -= 1
+
+	## Shows what is alive, boxed so that a car out of view costs nothing.
+	func show(clock: float) -> void:
+		node.visible = live > 0
+		if clock >= _box_until:
+			_box_until = clock + _span
+			_box_before = _box
+			_box = AABB()
+		if live == 0:
+			return
+		var all := _box
+		if all.size == Vector3.ZERO:
+			all = _box_before
+		elif _box_before.size != Vector3.ZERO:
+			all = all.merge(_box_before)
+		node.custom_aabb = all.grow(1.5)
+		multi.visible_instance_count = live
+		node.set_instance_shader_parameter(&"clock", clock)
 
 
 func setup(of: Car) -> void:
@@ -51,8 +129,8 @@ func setup(of: Car) -> void:
 	for m: ShaderMaterial in [_puff_material, _stone_material]:
 		m.set_shader_parameter("shadow_map", ground.get_shader_parameter("shadow_map"))
 		m.set_shader_parameter("shadow_size", size if size != null else ShadowBake.SPAN)
-	_puffs = _make_layer("SprayPuffs", _puff_mesh, _puff_material, PUFFS)
-	_stones = _make_layer("SprayStones", _stone_mesh, _stone_material, STONES)
+	_puff_layer = Layer.new(_make_layer("SprayPuffs", _puff_mesh, _puff_material, PUFFS), PUFF_LIFE, 2.6)
+	_stone_layer = Layer.new(_make_layer("SprayStones", _stone_mesh, _stone_material, STONES), STONE_LIFE, 0.6)
 	_rng.seed = get_instance_id()
 
 
@@ -75,11 +153,7 @@ func _make_layer(title: String, mesh: ArrayMesh, material: ShaderMaterial, count
 	multi.use_custom_data = true
 	multi.mesh = mesh
 	multi.instance_count = count
-	multi.custom_aabb = AABB(Vector3(-300.0, -60.0, -300.0), Vector3(600.0, 160.0, 600.0))
-	# A lifetime of nothing: invisible until written.
-	for i in count:
-		multi.set_instance_transform(i, Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3.ZERO))
-		multi.set_instance_custom_data(i, Color(-100.0, 0.0, 0.0, 0.0))
+	multi.visible_instance_count = 0
 	var node := MultiMeshInstance3D.new()
 	node.name = title
 	node.multimesh = multi
@@ -186,12 +260,13 @@ func _process(dt: float) -> void:
 			_from[side] = from
 		_throw(side, w, amount, _from[side], from, xf.basis, dt)
 		_from[side] = from
-	var showing := _clock - _last_birth < PUFF_LIFE * 1.3
-	_puffs.visible = showing
-	_stones.visible = showing
-	if showing:
-		_puffs.set_instance_shader_parameter(&"clock", _clock)
-		_stones.set_instance_shader_parameter(&"clock", _clock)
+	_until_sweep -= 1
+	if _until_sweep <= 0:
+		_until_sweep = SWEEP
+		_puff_layer.sweep(_clock)
+		_stone_layer.sweep(_clock)
+	_puff_layer.show(_clock)
+	_stone_layer.show(_clock)
 
 
 func _throw(side: int, w: WheelState, amount: float, from: Vector3, to: Vector3, basis: Basis, dt: float) -> void:
@@ -245,10 +320,9 @@ func _throw(side: int, w: WheelState, amount: float, from: Vector3, to: Vector3,
 		at.y = ground + _rng.randf_range(0.06, 0.2)
 		var velocity := carried * 0.3 + back + out * _rng.randf_range(-0.3, 2.0) \
 				+ Vector3(_rng.randf_range(-0.6, 0.6), _rng.randf_range(0.4, 1.0 + 1.4 * amount), _rng.randf_range(-0.6, 0.6))
-		_birth(_puffs.multimesh, _puff_next, at, velocity, ground,
+		_birth(_puff_layer, at, velocity, ground,
 				size * _rng.randf_range(0.65, 1.3), PUFF_LIFE * _rng.randf_range(0.65, 1.0),
 				Palette.uv(colour, _rng.randf_range(low, high)), dt)
-		_puff_next = (_puff_next + 1) % PUFFS
 
 	_stone_due[side] += stones * dt
 	n = int(_stone_due[side])
@@ -260,18 +334,17 @@ func _throw(side: int, w: WheelState, amount: float, from: Vector3, to: Vector3,
 		var velocity := carried * 0.6 + back * _rng.randf_range(1.0, 2.0) + out * _rng.randf_range(-0.3, 2.2) \
 				+ Vector3(0.0, up, 0.0)
 		var big := surface.id == &"grass"
-		_birth(_stones.multimesh, _stone_next, at, velocity, ground,
+		_birth(_stone_layer, at, velocity, ground,
 				_rng.randf_range(0.035, 0.085 if big else 0.07), STONE_LIFE * _rng.randf_range(0.6, 1.0),
 				Palette.uv(chip, _rng.randf_range(0.0, 0.6) if surface.id == &"gravel" else _rng.randf_range(0.2, 0.9)), dt)
-		_stone_next = (_stone_next + 1) % STONES
 
 
-func _birth(multi: MultiMesh, i: int, at: Vector3, velocity: Vector3, ground: float, size: float, life: float,
+func _birth(layer: Layer, at: Vector3, velocity: Vector3, ground: float, size: float, life: float,
 		uv: Vector2, dt: float) -> void:
-	multi.set_instance_transform(i, Transform3D(Basis(velocity, Vector3(ground, size, life), Vector3.ZERO), at))
 	# Born somewhere within the last frame.
-	multi.set_instance_custom_data(i, Color(_clock - dt * _rng.randf(), _rng.randf(), uv.x, uv.y))
-	_last_birth = _clock
+	var born := _clock - dt * _rng.randf()
+	layer.add(Transform3D(Basis(velocity, Vector3(ground, size, life), Vector3.ZERO), at),
+			Color(born, _rng.randf(), uv.x, uv.y), born + life)
 	thrown += 1
 
 
