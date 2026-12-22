@@ -1,1 +1,348 @@
 extends Node3D
+## Starts the game, builds the chosen world, and moves between menu, race and results.
+
+const TRACK := "res://data/tracks/loop.tres"
+const DRIVERS := "res://data/drivers"
+const LAPS := 4
+
+var session := XrSession.new()
+var menu := GameMenu.new()
+var panel := MessagePanel.new()
+var readout := Readout.new()
+var sounds := UiSounds.new()
+
+var vr := false
+var world: Node3D
+var scenery: Node3D
+var track: Track
+var race: Race
+var player: Player
+var cars: Array[Car] = []
+var bodies: Array[CarBody] = []
+
+var _scenery_key := ""
+var _busy := false
+var _board: PackedStringArray = ["", "", ""]
+var _board_clock := 0.0
+var _racing := false
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	Settings.load_file()
+	add_child(session)
+	add_child(sounds)
+	vr = session.start()
+	session.recenter_needed.connect(func() -> void:
+		if player != null:
+			player.recenter())
+	session.focus_changed.connect(_on_focus)
+	menu.chosen.connect(_on_menu)
+	_apply_settings()
+	await _build()
+	_open_main()
+
+
+func _apply_settings() -> void:
+	session.set_image_mode(Settings.image_mode)
+	session.set_refresh(Settings.refresh_rate)
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(Settings.volume, 0.0001)))
+	readout.visible = Settings.readout
+	if player != null:
+		player.apply_settings()
+
+
+# --- World ---------------------------------------------------------------------------------------
+
+func _build() -> void:
+	_busy = true
+	_racing = false
+	panel.show_text("LOADING")
+	# Let the text reach the screen before the work starts.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for node: Node in [menu, panel, readout]:
+		if node.get_parent() != null:
+			node.get_parent().remove_child(node)
+	if world != null:
+		world.queue_free()
+		await get_tree().process_frame
+	cars.clear()
+	bodies.clear()
+	race = null
+	player = null
+	world = Node3D.new()
+	world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(world)
+	Materials.apply_season(Settings.winter)
+	_build_scenery()
+
+	var spec: CarSpec = load("%s/%s.tres" % [Settings.CAR_DIR, Settings.car_id])
+	var pad := Settings.mode == Settings.Mode.TEST_PAD
+	var count := 6 if Settings.mode == Settings.Mode.RACE else 1
+	for i in count:
+		_add_car(spec, i, count, pad)
+
+	player = Player.new()
+	world.add_child(player)
+	player.setup(cars[0], vr)
+	if not vr:
+		var view := FlatView.new()
+		world.add_child(view)
+		view.setup(cars[0], player.rig.camera)
+	player.menu_pressed.connect(_on_menu_button)
+	player.confirm_pressed.connect(_on_confirm)
+	player.back_pressed.connect(func() -> void: menu.back())
+	var seat := cars[0]
+	for node: Node3D in [menu, panel, readout]:
+		seat.add_child(node)
+	var eye := spec.eye
+	menu.scale = Vector3.ONE * 0.62
+	menu.position = eye + Vector3(0.0, 0.02, -0.74)
+	panel.scale = Vector3.ONE * 0.62
+	panel.position = eye + Vector3(0.0, 0.12, -0.80)
+	readout.scale = Vector3.ONE * 0.8
+	readout.position = eye + Vector3(0.52, -0.16, -0.62)
+	readout.rotation.y = -0.6
+
+	for i in cars.size():
+		var audio := CarAudio.new()
+		cars[i].add_child(audio)
+		audio.setup(cars[i], player.controls if i == 0 else null, i == 0)
+	if not pad:
+		_build_race(spec)
+	panel.hide_text()
+	_busy = false
+
+
+func _build_scenery() -> void:
+	var pad := Settings.mode == Settings.Mode.TEST_PAD
+	var key := "%s %s" % ["pad" if pad else "loop", Settings.winter]
+	if key == _scenery_key and scenery != null:
+		return
+	if scenery != null:
+		scenery.queue_free()
+	_scenery_key = key
+	if pad:
+		track = null
+		var place := PadScenery.new()
+		add_child(place)
+		place.setup(Settings.winter)
+		scenery = place
+	else:
+		track = Track.build(load(TRACK), Settings.winter)
+		var place := TrackScenery.new()
+		add_child(place)
+		place.setup(track)
+		scenery = place
+
+
+func _add_car(spec: CarSpec, slot: int, count: int, pad: bool) -> void:
+	var car := Car.new()
+	car.spec = spec
+	if pad:
+		car.ground = Ground.new(load("res://data/surfaces/%s.tres" % ("snow" if Settings.winter else "tarmac")))
+	else:
+		car.ground = track.ground
+	world.add_child(car)
+	# The player starts from the last grid slot and has to fight through.
+	car.reset_to(PadScenery.start_pose() if pad else track.grid_pose(count - 1 - slot))
+	cars.append(car)
+	var body := CarBody.new()
+	car.add_child(body)
+	body.setup(car, slot, slot == 0)
+	bodies.append(body)
+	var spray := WheelSpray.new()
+	car.add_child(spray)
+	spray.setup(car)
+
+
+func _build_race(spec: CarSpec) -> void:
+	var drivers: Array[AiDriver] = [null]
+	if cars.size() > 1:
+		var line := RacingLine.build(track, spec)
+		var files := Array(ResourceLoader.list_directory(DRIVERS)).filter(func(f: String) -> bool: return f.ends_with(".tres"))
+		files.sort()
+		for i in range(1, cars.size()):
+			var driver := AiDriver.new()
+			driver.setup(cars[i], track, line, load("%s/%s" % [DRIVERS, files[(i - 1) % files.size()]]), Settings.level, randi())
+			drivers.append(driver)
+	race = Race.new()
+	world.add_child(race)
+	race.setup(track, cars, drivers, LAPS if cars.size() > 1 else 0)
+	race.light.connect(_on_light)
+	race.go.connect(_on_go)
+	race.over.connect(_on_over)
+	race.timers[0].lap_done.connect(_on_lap)
+
+
+# --- Flow ----------------------------------------------------------------------------------------
+
+func _open_main() -> void:
+	_pause(true)
+	menu.open(GameMenu.Kind.MAIN)
+
+
+func _pause(on: bool) -> void:
+	get_tree().paused = on
+	if player != null:
+		player.driving = not on
+
+
+func _start() -> void:
+	menu.close()
+	if race != null and race.state != Race.State.GRID or _needs_build():
+		await _build()
+	_racing = true
+	_pause(false)
+	if race != null:
+		race.start_countdown()
+
+
+func _needs_build() -> bool:
+	var key := "%s %s" % ["pad" if Settings.mode == Settings.Mode.TEST_PAD else "loop", Settings.winter]
+	var count := 6 if Settings.mode == Settings.Mode.RACE else 1
+	return key != _scenery_key or cars.size() != count or cars[0].spec.id != Settings.car_id
+
+
+func _on_menu(action: StringName, _value: Variant) -> void:
+	if _busy:
+		return
+	sounds.tick()
+	match action:
+		&"start":
+			sounds.confirm()
+			_start()
+		&"resume":
+			menu.close()
+			_pause(false)
+		&"back_on_road":
+			menu.close()
+			_pause(false)
+			if race != null:
+				race.rescue(0)
+			else:
+				cars[0].reset_to(PadScenery.start_pose())
+		&"restart":
+			menu.close()
+			await _build()
+			_start()
+		&"main_menu":
+			menu.close()
+			await _build()
+			_open_main()
+		&"quit":
+			Settings.save_file()
+			get_tree().quit()
+		_:
+			_apply_settings()
+
+
+func _on_menu_button() -> void:
+	if _busy:
+		return
+	if menu.is_open:
+		menu.back()
+	elif panel.visible and not _racing:
+		_on_confirm()
+	else:
+		_pause(true)
+		menu.open(GameMenu.Kind.PAUSE)
+
+
+func _on_confirm() -> void:
+	if _busy:
+		return
+	if menu.is_open:
+		menu.activate()
+	elif not _racing and panel.visible:
+		# Leaves the results.
+		await _build()
+		_open_main()
+
+
+func _on_focus(on: bool) -> void:
+	# Headset off or the system menu up: pause a running race.
+	if not on and not _busy and not menu.is_open and _racing:
+		_pause(true)
+		menu.open(GameMenu.Kind.PAUSE)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or menu.is_open:
+		return
+	match key.physical_keycode:
+		KEY_ESCAPE, KEY_P:
+			_on_menu_button()
+			get_viewport().set_input_as_handled()
+		KEY_ENTER, KEY_KP_ENTER:
+			_on_confirm()
+		KEY_R:
+			if _racing:
+				_on_menu(&"back_on_road", null)
+
+
+func _on_light(count: int) -> void:
+	sounds.beep(false)
+	scenery.set_lights(count, false)
+	panel.show_text("%s" % " ".join(PackedStringArray(range(count).map(func(_i: int) -> String: return "O")))
+			, "Clutch down, first gear" if not cars[0].input.auto_clutch else "First gear")
+
+
+func _on_go() -> void:
+	sounds.beep(true)
+	scenery.set_lights(0, true)
+	panel.show_text("GO", "", 1.2)
+
+
+func _on_lap(number: int, time: float) -> void:
+	var best := race.timers[0].best >= time - 0.0005
+	panel.show_text(clock(time), "Best lap" if best and number > 1 else "Lap %d" % number, 2.5)
+
+
+func _on_over() -> void:
+	_racing = false
+	var text := ""
+	for r in race.results():
+		text += "%d   %s   %s\n" % [r["position"], r["name"], clock(r["total"]) if r["total"] > 0.0 else "still racing"]
+	panel.show_text("P%d" % race.position_of(0), text + "\n" + ("A: continue" if vr else "Enter: continue"))
+
+
+static func clock(seconds: float) -> String:
+	return "%d:%06.3f" % [int(seconds / 60.0), fmod(seconds, 60.0)]
+
+
+# --- Every frame ---------------------------------------------------------------------------------
+
+func _process(dt: float) -> void:
+	if _busy or player == null:
+		return
+	for i in cars.size():
+		bodies[i].shade = scenery.shade_at(cars[i].global_position)
+	player.cockpit.shade = bodies[0].shade
+	if menu.is_open and vr:
+		var left := player.rig.stick(0)
+		var right := player.rig.stick(1)
+		menu.stick(left if left.length() > right.length() else right, dt)
+	_board_clock -= dt
+	if _board_clock <= 0.0:
+		_board_clock = 0.1
+		_write_board()
+
+
+func _write_board() -> void:
+	if race == null:
+		_board[0] = "TEST PAD"
+		_board[1] = "%.2f g" % (Vector2(cars[0].acceleration.x, cars[0].acceleration.z).length() / Car.GRAVITY)
+		_board[2] = "%d km/h" % roundi(cars[0].kmh)
+	else:
+		var t := race.timers[0]
+		if race.timers.size() > 1:
+			_board[0] = "LAP %d/%d" % [clampi(t.lap, 1, LAPS), LAPS]
+			_board[1] = "P%d/%d" % [race.position_of(0), cars.size()]
+		else:
+			_board[0] = "LAP %d" % maxi(t.lap, 1)
+			_board[1] = "BEST %s" % (clock(t.best) if t.best > 0.0 else "-")
+		_board[2] = clock(t.lap_time).left(-2)
+	player.cockpit.set_board(_board)
