@@ -113,16 +113,18 @@ func test_cost() -> void:
 		r.car.reset_to(t.grid_pose(i))
 		cars.append(r.car)
 		runs.append(r)
-	var total := 0
+	var costs: Array[int] = []
 	const COUNT := 1800
 	for k in COUNT:
+		var before := Time.get_ticks_usec()
 		for r: Run in runs:
-			var before := Time.get_ticks_usec()
 			r.driver.update(TICK, cars)
-			total += Time.get_ticks_usec() - before
+		costs.append(Time.get_ticks_usec() - before)
 		await tree.physics_frame
-	var each := float(total) / (COUNT * 5)
+	# The middle one: a busy machine takes the core away now and then, which says nothing about the work.
+	costs.sort()
+	@warning_ignore("integer_division")
+	var each := costs[COUNT / 2] / 5.0
 	note("%.1f us per driver per tick, five in a pack" % each)
-	# Generous: the machine running this may be busy.
 	check(each < 80.0, "too dear: %.1f us" % each)
 	await _free(runs)

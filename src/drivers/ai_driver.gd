@@ -39,6 +39,8 @@ var _rng := RandomNumberGenerator.new()
 var _engine := EngineModel.new()
 ## Speed this driver wants at every sample.
 var _plan: PackedFloat32Array
+## The same for a car that has to stay on its side of the road.
+var _side_plan: PackedFloat32Array = []
 ## Samples where braking starts.
 var _zones: PackedByteArray
 var _hint := -1
@@ -125,19 +127,19 @@ func own_offset(s: float) -> float:
 func _build_plan() -> void:
 	var n := track.count
 	var use := CORNER_USE[level] * profile.corner_speed * profile.corner_speed
-	var braking := BRAKE_USE[level] * (0.72 + 0.52 * profile.brake_late)
 	_plan.resize(n)
+	_side_plan.resize(n)
 	_zones.resize(n)
+	var bends := PackedFloat32Array()
+	bends.resize(n)
 	for i in n:
 		_plan[i] = line.corner[i] * sqrt(use)
-	for j in range(2 * n - 1, -1, -1):
-		var i := j % n
-		var next := (i + 1) % n
-		var v := _plan[next]
-		var mu := line.grip[i] * 9.81
-		var used := v * v * absf(line.curvature[next]) / mu
-		var slow := mu * braking * sqrt(maxf(0.15, 1.0 - used * used))
-		_plan[i] = minf(_plan[i], sqrt(v * v + 2.0 * slow * track.step))
+		# Smoothed over a car length or two, like the way a car can actually go.
+		for k in range(-2, 3):
+			bends[i] += track.curvature[posmod(i + k, n)] * 0.2
+		_side_plan[i] = minf(_plan[i], sqrt(use * line.grip[i] * 9.81 / maxf(absf(bends[i]), 0.0005)))
+	_brake_into(_plan, line.curvature)
+	_brake_into(_side_plan, bends)
 	_zones.fill(0)
 	var since := 0
 	for i in n:
@@ -145,6 +147,37 @@ func _build_plan() -> void:
 		if since > 25 and _plan[i] - _plan[(i + 4) % n] > 1.0:
 			_zones[i] = 1
 			since = 0
+
+
+## Lowers the speeds before every bend to what the brakes can still take off in time.
+func _brake_into(plan: PackedFloat32Array, bends: PackedFloat32Array) -> void:
+	var n := plan.size()
+	var braking := BRAKE_USE[level] * (0.72 + 0.52 * profile.brake_late)
+	for j in range(2 * n - 1, -1, -1):
+		var i := j % n
+		var next := (i + 1) % n
+		var v := plan[next]
+		var mu := line.grip[i] * 9.81
+		var used := v * v * absf(bends[next]) / mu
+		var slow := mu * braking * sqrt(maxf(0.15, 1.0 - used * used))
+		plan[i] = minf(plan[i], sqrt(v * v + 2.0 * slow * track.step))
+
+
+## Held to one side of the road by a car alongside, there is no cutting of corners: the bend is as tight as the
+## road. The speed for that, INF if our own way fits between low and high.
+func _squeezed(low: float, high: float, v: float) -> float:
+	var most := 0.0
+	var reach := 20.0 + v * 1.8
+	var at := 0.0
+	while at < reach:
+		var own := own_offset(_s + at)
+		most = maxf(most, maxf(low - own, own - high))
+		at += 8.0
+	if most < 0.4:
+		return INF
+	var s := _s + v * 0.16
+	var i := int(fposmod(s, track.length) / track.step) % track.count
+	return lerpf(plan_at(s), _side_plan[i], clampf((most - 0.4) / 1.6, 0.0, 1.0))
 
 
 ## One physics tick. Call before the car steps.
@@ -317,6 +350,8 @@ func _look(cars: Array[Car]) -> void:
 	if _want_back and not behind:
 		_reverse = 2.2
 		recoveries += 1
+	if low > -half or high < half:
+		cap = minf(cap, _squeezed(low, high, v))
 	_speed_cap = cap
 	_room_low = low
 	_room_high = high
