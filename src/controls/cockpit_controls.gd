@@ -1,0 +1,169 @@
+class_name CockpitControls
+extends RefCounted
+## Hands to CarInput. Knows where the wheel and the levers are and which hand holds what.
+## All positions are in cockpit space, which is the car's own frame.
+
+signal grabbed(hand: int, what: int)
+signal released(hand: int, what: int)
+signal gear_clicked(hand: int)
+signal gear_blocked(hand: int)
+
+enum { NONE = -1, WHEEL, SHIFTER, HANDBRAKE }
+
+const LEFT := 0
+const RIGHT := 1
+## How far a hand may drift from what it holds.
+const BREAK_AWAY := 0.32
+const RIM_REACH := 0.11
+const KNOB_REACH := 0.13
+
+var car: Car
+var layout: CockpitLayout
+var wheel := WheelGrip.new()
+var gate := ShiftGate.new()
+var latches: Array[GripLatch] = [GripLatch.new(), GripLatch.new()]
+var holding: PackedInt32Array = [NONE, NONE]
+var handbrake := 0.0
+
+var _knob_offset := Vector2.ZERO
+var _brake_offset := 0.0
+
+
+func setup(for_car: Car, cockpit: CockpitLayout) -> void:
+	car = for_car
+	layout = cockpit
+	gate.sequential = car.spec.lever == CarSpec.Lever.SEQUENTIAL
+	gate.top_gear = car.spec.top_gear()
+	gate.clicked.connect(_on_gate_clicked)
+	gate.blocked.connect(_on_gate_blocked)
+
+
+func set_toggle_grip(on: bool) -> void:
+	for l in latches:
+		l.toggle = on
+		l.drop()
+
+
+## Call every rendered frame, so the wheel never lags the hands.
+func update(left: HandState, right: HandState, dt: float) -> void:
+	var hands: Array[HandState] = [left, right]
+	for h in 2:
+		_update_hold(h, hands[h])
+
+	wheel.limit = car.steer_range * 0.5
+	if wheel.is_held():
+		wheel.update(_wheel_angle(left), _wheel_angle(right))
+	else:
+		wheel.angle = car.steer_angle
+	car.input.steer_held = wheel.is_held()
+	car.input.steer_target = wheel.angle
+
+	var shift_hand := holding.find(SHIFTER)
+	gate.held = shift_hand >= 0
+	# The car can change gear itself (reset, automatic shifts). The lever follows.
+	if not gate.held and gate.gear != car.input.gear_request:
+		gate.gear = car.input.gear_request
+	var want := Vector2.ZERO
+	if gate.held:
+		want = _knob_plane(hands[shift_hand].position) + _knob_offset
+	gate.update(want, car.can_engage, dt)
+	car.input.gear_request = gate.gear
+
+	var brake_hand := holding.find(HANDBRAKE)
+	if brake_hand >= 0:
+		handbrake = clampf(_brake_pull(hands[brake_hand].position) + _brake_offset, 0.0, 1.0)
+	else:
+		handbrake = move_toward(handbrake, 0.0, dt * 8.0)
+	car.input.handbrake = handbrake if handbrake > 0.04 else 0.0
+
+
+func release_all() -> void:
+	for h in 2:
+		_let_go(h)
+		latches[h].drop()
+
+
+## Where the glove goes while it holds something.
+func hold_point(hand: int) -> Vector3:
+	match holding[hand]:
+		WHEEL: return layout.rim_point(wheel.rim_angle(hand))
+		SHIFTER: return layout.knob_point(gate.knob)
+		HANDBRAKE: return layout.brake_point(handbrake)
+	return Vector3.ZERO
+
+
+## What an empty hand would grab here.
+func reachable(at: Vector3) -> int:
+	var best := NONE
+	var closest := INF
+	var knob := at.distance_to(layout.knob_point(gate.knob)) / KNOB_REACH
+	var brake := at.distance_to(layout.brake_point(handbrake)) / KNOB_REACH
+	var rim := layout.rim_distance(at) / RIM_REACH
+	for pair in [[knob, SHIFTER], [brake, HANDBRAKE], [rim, WHEEL]]:
+		if pair[0] < 1.0 and pair[0] < closest and (pair[1] == WHEEL or not holding.has(pair[1])):
+			closest = pair[0]
+			best = pair[1]
+	return best
+
+
+func _update_hold(h: int, hand: HandState) -> void:
+	var latch := latches[h]
+	if not hand.tracked:
+		# A hand that drops out of view for a moment keeps its grip, but stops steering.
+		return
+	latch.update(hand.grip)
+	if holding[h] != NONE:
+		var drift := hand.position.distance_to(hold_point(h))
+		if not latch.holding or drift > BREAK_AWAY:
+			_let_go(h)
+			latch.drop()
+		return
+	if not latch.holding:
+		return
+	if not latch.just_pressed:
+		return
+	var what := reachable(hand.position)
+	if what == NONE:
+		latch.drop()
+		return
+	holding[h] = what
+	match what:
+		WHEEL:
+			wheel.grab(h, layout.wheel_angle(hand.position))
+		SHIFTER:
+			_knob_offset = gate.knob - _knob_plane(hand.position)
+		HANDBRAKE:
+			_brake_offset = handbrake - _brake_pull(hand.position)
+	grabbed.emit(h, what)
+
+
+func _let_go(h: int) -> void:
+	var what := holding[h]
+	if what == NONE:
+		return
+	if what == WHEEL:
+		wheel.release(h)
+	holding[h] = NONE
+	released.emit(h, what)
+
+
+func _wheel_angle(hand: HandState) -> float:
+	if not hand.tracked or layout.hub_distance(hand.position) < 0.05:
+		return NAN
+	return layout.wheel_angle(hand.position)
+
+
+func _knob_plane(at: Vector3) -> Vector2:
+	return layout.knob_plane(at)
+
+
+func _brake_pull(at: Vector3) -> float:
+	return layout.brake_pull(at)
+
+
+func _on_gate_clicked() -> void:
+	gear_clicked.emit(holding.find(SHIFTER))
+
+
+func _on_gate_blocked() -> void:
+	gear_blocked.emit(holding.find(SHIFTER))

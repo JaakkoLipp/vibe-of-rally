@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="Surface" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/sim/surface.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"deep_snow"
+grip = 0.27
+peak_slip_long = 0.22
+peak_slip_lat = 0.30
+shape = 1.12
+load_sensitivity = 0.03
+relaxation = 0.38
+rolling_resistance = 0.07
+plough = 45
+roughness = 0.018
+spray = 2

@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="Surface" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/sim/surface.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"grass"
+grip = 0.48
+peak_slip_long = 0.18
+peak_slip_lat = 0.26
+shape = 1.2
+load_sensitivity = 0.05
+relaxation = 0.32
+rolling_resistance = 0.05
+plough = 22
+roughness = 0.02
+spray = 1

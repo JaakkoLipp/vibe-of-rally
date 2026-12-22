@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="CarSpec" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/sim/car_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"coupe"
+title = "Tarn 160"
+blurb = "Rear drive coupe. Steer it with the throttle."
+torque_curve = PackedVector2Array(0, 60, 1000, 120, 2000, 152, 3000, 174, 4000, 188, 4800, 195, 5500, 190, 6500, 175.3, 7000, 158, 7500, 130, 8500, 70)
+gears = PackedFloat32Array(3.2, 1.84, 1.36, 1.06, 0.86)
+brake_torque = 4300.0
+brake_front = 0.71
