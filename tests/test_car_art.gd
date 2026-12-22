@@ -150,20 +150,27 @@ func test_spray_only_from_loose_ground() -> void:
 		var spray := WheelSpray.new()
 		car.add_child(spray)
 		spray.setup(car)
-		var emitters := spray.find_children("Spray*", "CPUParticles3D", false, false)
-		check(emitters.size() == 2 and (emitters[0] as CPUParticles3D).amount * 2 <= 70, "at most 70 particles")
+		var layers := spray.find_children("Spray*", "MultiMeshInstance3D", false, false)
+		check(layers.size() == 2, "two draw calls")
+		var triangles := 0
+		for node: MultiMeshInstance3D in layers:
+			var multi := node.multimesh
+			triangles += _triangles(multi.mesh as ArrayMesh) * multi.instance_count
+		check(triangles <= 4200, "%d triangles of spray per car" % triangles)
 		car.local_velocity = Vector3(1.0, 0.0, -20.0)
 		for w in car.wheels:
 			w.grounded = true
 			w.surface = car.ground.surface
 			w.slide = 3.0
-		await tree.process_frame
-		await tree.process_frame
-		var emitting := emitters.any(func(p: CPUParticles3D) -> bool: return p.emitting)
-		check(emitting == (surface != "tarmac"), "%s emitting %s" % [surface, emitting])
+		for i in 10:
+			await tree.process_frame
+		var thrown := spray.thrown
+		check((thrown > 0) == (surface != "tarmac"), "%s threw %d" % [surface, thrown])
+		check(layers.all(func(n: MultiMeshInstance3D) -> bool: return n.visible == (thrown > 0)), "%s shown" % surface)
 		for w in car.wheels:
 			w.grounded = false
-		await tree.process_frame
-		await tree.process_frame
-		check(not emitters.any(func(p: CPUParticles3D) -> bool: return p.emitting), "%s nothing in the air" % surface)
+		for i in 10:
+			await tree.process_frame
+		check(spray.thrown == thrown, "%s nothing in the air" % surface)
 		car.free()
+	note("spray: up to %d triangles per car" % (WheelSpray.PUFFS * 20 + WheelSpray.STONES * 8))
