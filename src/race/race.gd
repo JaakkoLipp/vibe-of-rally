@@ -53,7 +53,8 @@ func _init() -> void:
 
 
 ## Cars must be in the tree. A null driver is the player. 0 laps runs for ever.
-func setup(t: Track, race_cars: Array[Car], race_drivers: Array[AiDriver], lap_count: int) -> void:
+## slots: the grid slot of each car, 0 = pole. Empty means the order of the cars.
+func setup(t: Track, race_cars: Array[Car], race_drivers: Array[AiDriver], lap_count: int, slots: Array[int] = []) -> void:
 	track = t
 	cars = race_cars
 	drivers = race_drivers
@@ -87,7 +88,7 @@ func setup(t: Track, race_cars: Array[Car], race_drivers: Array[AiDriver], lap_c
 		var car := cars[i]
 		car.ground = t.ground
 		car.frozen = true
-		car.reset_to(t.grid_pose(i))
+		car.reset_to(t.grid_pose(slots[i] if slots.size() == n else i))
 		var timer := LapTimer.new()
 		timer.setup(t, laps if laps > 0 else ENDLESS)
 		timers.append(timer)

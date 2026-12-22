@@ -2,6 +2,8 @@ class_name FlatView
 extends Node
 ## Extra views without a headset: hold the right mouse button to look around, C for a chase camera.
 
+signal chase_changed(on: bool)
+
 var car: Car
 var camera: Camera3D
 
@@ -27,6 +29,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_look = Vector2.ZERO
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_C:
 		(camera if _chase.current else _chase).make_current()
+		chase_changed.emit(_chase.current)
 
 
 func _process(dt: float) -> void:

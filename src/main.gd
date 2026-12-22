@@ -19,6 +19,8 @@ var race: Race
 var player: Player
 var cars: Array[Car] = []
 var bodies: Array[CarBody] = []
+## The player's car as others see it, for the chase camera on a flat screen.
+var outside: CarBody
 
 var _scenery_key := ""
 var _busy := false
@@ -71,6 +73,7 @@ func _build() -> void:
 	bodies.clear()
 	race = null
 	player = null
+	outside = null
 	world = Node3D.new()
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(world)
@@ -81,7 +84,7 @@ func _build() -> void:
 	var pad := Settings.mode == Settings.Mode.TEST_PAD
 	var count := 6 if Settings.mode == Settings.Mode.RACE else 1
 	for i in count:
-		_add_car(spec, i, count, pad)
+		_add_car(spec, i, pad)
 
 	player = Player.new()
 	world.add_child(player)
@@ -90,6 +93,11 @@ func _build() -> void:
 		var view := FlatView.new()
 		world.add_child(view)
 		view.setup(cars[0], player.rig.camera)
+		view.chase_changed.connect(_on_view)
+		outside = CarBody.new()
+		outside.visible = false
+		cars[0].add_child(outside)
+		outside.setup(cars[0], 0, false)
 	player.menu_pressed.connect(_on_menu_button)
 	player.confirm_pressed.connect(_on_confirm)
 	player.back_pressed.connect(func() -> void: menu.back())
@@ -137,7 +145,7 @@ func _build_scenery() -> void:
 		scenery = place
 
 
-func _add_car(spec: CarSpec, slot: int, count: int, pad: bool) -> void:
+func _add_car(spec: CarSpec, slot: int, pad: bool) -> void:
 	var car := Car.new()
 	car.spec = spec
 	if pad:
@@ -145,8 +153,8 @@ func _add_car(spec: CarSpec, slot: int, count: int, pad: bool) -> void:
 	else:
 		car.ground = track.ground
 	world.add_child(car)
-	# The player starts from the last grid slot and has to fight through.
-	car.reset_to(PadScenery.start_pose() if pad else track.grid_pose(count - 1 - slot))
+	# In a race, Race.setup puts the cars on the grid.
+	car.reset_to(PadScenery.start_pose() if pad else track.grid_pose(slot))
 	cars.append(car)
 	var body := CarBody.new()
 	car.add_child(body)
@@ -169,7 +177,11 @@ func _build_race(spec: CarSpec) -> void:
 			drivers.append(driver)
 	race = Race.new()
 	world.add_child(race)
-	race.setup(track, cars, drivers, LAPS if cars.size() > 1 else 0)
+	# The player starts last and has to fight through. Alone, that is pole.
+	var slots: Array[int] = []
+	for i in cars.size():
+		slots.append(cars.size() - 1 if i == 0 else i - 1)
+	race.setup(track, cars, drivers, LAPS if cars.size() > 1 else 0, slots)
 	race.light.connect(_on_light)
 	race.go.connect(_on_go)
 	race.over.connect(_on_over)
@@ -309,6 +321,13 @@ func _on_over() -> void:
 	panel.show_text("P%d" % race.position_of(0), text + "\n" + ("A: continue" if vr else "Enter: continue"))
 
 
+func _on_view(chase: bool) -> void:
+	if outside != null:
+		outside.visible = chase
+		bodies[0].visible = not chase
+		player.cockpit.visible = not chase
+
+
 static func clock(seconds: float) -> String:
 	return "%d:%06.3f" % [int(seconds / 60.0), fmod(seconds, 60.0)]
 
@@ -321,6 +340,8 @@ func _process(dt: float) -> void:
 	for i in cars.size():
 		bodies[i].shade = scenery.shade_at(cars[i].global_position)
 	player.cockpit.shade = bodies[0].shade
+	if outside != null:
+		outside.shade = bodies[0].shade
 	if menu.is_open and vr:
 		var left := player.rig.stick(0)
 		var right := player.rig.stick(1)

@@ -21,7 +21,8 @@ bad=0
 for c in "$out"/*.code; do
 	[ -f "$c" ] || { echo "FAIL  no test file matches: $*"; bad=1; break; }
 	n=$(basename "$c" .code)
-	grep -vE '^(Godot Engine|OpenXR|$)' "$out/$n.log"
+	# An error in a loop can print a million times. Once is enough.
+	grep -vE '^(Godot Engine|OpenXR|$)' "$out/$n.log" | awk '!/ERROR|^ +(at:|\[|GDScript)/ || !seen[$0]++'
 	grep -qE 'SCRIPT ERROR|Parse Error' "$out/$n.log" && { echo "FAIL  $n printed script errors"; bad=1; }
 	[ "$(cat "$c")" = 0 ] || bad=1
 done

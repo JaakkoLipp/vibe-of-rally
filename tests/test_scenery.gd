@@ -200,6 +200,20 @@ func _plan() -> Array:
 
 
 ## Runs last: the shared builds are freed so nothing is left over at exit.
+## The hill ring is seen from inside. Wound the wrong way it is culled and nobody notices.
+func test_hills_face_the_track() -> void:
+	var node: MeshInstance3D = _scenery().find_child("Hills", true, false)
+	var faces := node.mesh.get_faces()
+	var away := 0
+	for k in range(0, faces.size(), 3):
+		# Godot's front faces run clockwise.
+		var out := (faces[k + 2] - faces[k]).cross(faces[k + 1] - faces[k])
+		if out.dot(faces[k]) > 0.0:
+			away += 1
+	@warning_ignore("integer_division")
+	check(away == 0, "%d of %d hill triangles face away" % [away, faces.size() / 3])
+
+
 func test_zz_free_the_worlds() -> void:
 	for winter: bool in _built:
 		(_built[winter] as Node).free()

@@ -684,10 +684,10 @@ func build_hills(parent: Node3D, material: Material) -> void:
 			var p: Array = ring[k]
 			var q: Array = ring[(k + 1) % SEGMENTS]
 			var lift := 0.12 * (k % 2)
-			mb.paint(row, 0.25 + lift).tri(p[0], q[0], q[1])
-			mb.paint(row, 0.35 + lift * 0.5).tri(p[0], q[1], p[1])
-			mb.paint(row, 0.55 + lift).tri(p[1], q[1], q[2])
-			mb.paint(row, 0.75 - lift).tri(p[1], q[2], p[2])
+			mb.paint(row, 0.25 + lift).tri(p[0], q[1], q[0])
+			mb.paint(row, 0.35 + lift * 0.5).tri(p[0], p[1], q[1])
+			mb.paint(row, 0.55 + lift).tri(p[1], q[2], q[1])
+			mb.paint(row, 0.75 - lift).tri(p[1], p[2], q[2])
 	var node := MeshInstance3D.new()
 	node.name = "Hills"
 	node.mesh = mb.commit()

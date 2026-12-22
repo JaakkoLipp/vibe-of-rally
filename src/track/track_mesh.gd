@@ -165,7 +165,18 @@ func land_row(x: float, z: float, y: float, slope: float) -> StringName:
 		return &"earth"
 	if maxf(absf(x), absf(z)) > 196.0 or y > 11.0:
 		return &"hill"
-	return &"grass_dry" if _noise.get_noise_2d(x, z) + _patch.get_noise_2d(x, z) * 0.16 > 0.07 else &"grass"
+	return &"grass_dry" if _dryness(x, z) > 0.5 else &"grass"
+
+
+## 0 = green meadow, 1 = dry grass.
+func _dryness(x: float, z: float) -> float:
+	return smoothstep(-0.03, 0.17, _noise.get_noise_2d(x, z) + _patch.get_noise_2d(x, z) * 0.16)
+
+
+## Meadow colour at a point. The two grasses are neighbours in the palette, so a point between them blends.
+func _meadow_uv(p: Vector3, jitter: float) -> Vector2:
+	var green := _uv(&"grass", land_shade(p.x, p.z) + jitter)
+	return Vector2(green.x, lerpf(green.y, _uv(&"grass_dry", 0.0).y, _dryness(p.x, p.z)))
 
 
 ## Large soft light and dark across the land.
@@ -201,6 +212,9 @@ func _land_tri(soup: Soup, a: Vector3, b: Vector3, c: Vector3) -> void:
 	var slope := absf((b - a).cross(c - a).normalized().y)
 	var row := land_row(mid.x, mid.z, mid.y, slope)
 	var jitter := _rng.randf_range(-0.06, 0.06)
+	if row == &"grass" or row == &"grass_dry":
+		soup.tri(a, b, c, _meadow_uv(a, jitter), _meadow_uv(b, jitter), _meadow_uv(c, jitter))
+		return
 	soup.tri(a, b, c, _uv(row, land_shade(a.x, a.z) + jitter), _uv(row, land_shade(b.x, b.z) + jitter),
 			_uv(row, land_shade(c.x, c.z) + jitter))
 

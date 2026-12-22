@@ -56,7 +56,6 @@ func setup(t: Track) -> void:
 	_make_body()
 	_time("collision")
 	build_times["total"] = Time.get_ticks_msec() - start
-	print("TrackScenery built in %d ms %s" % [build_times["total"], build_times])
 
 
 func _time(stage: String) -> void:

@@ -23,12 +23,14 @@ func _snap(tag: String) -> void:
 func _go() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	var a := OS.get_cmdline_user_args()
-	Settings.path = "user://shot_settings.cfg"
+	# Several of these may run at once.
+	Settings.path = "user://shot_settings_%d.cfg" % OS.get_process_id()
 	Settings.reset()
 	Settings.car_id = StringName(a[0])
 	Settings.winter = a[1] == "winter"
 	Settings.mode = Settings.Mode.TEST_PAD if a[2] == "pad" else Settings.Mode.RACE
 	Settings.save_file()
+	print("settings: ", Settings.car_id, " winter ", Settings.winter)
 	_name = "%s_%s" % [a[0], a[1]]
 	var game: Node = (load("res://src/main.tscn") as PackedScene).instantiate()
 	root.add_child(game)
@@ -44,18 +46,20 @@ func _go() -> void:
 	await _snap("grid")
 	# Put the field round each point, player last, and take the picture from the seat and from behind.
 	for k in range(3, a.size()):
-		var at := float(a[k]) * game.track.length
+		var at: float = float(a[k]) * game.track.length
 		for i in 6:
 			game.cars[i].reset_to(game.track.pose(at + (0.0 if i == 0 else 9.0 * i), (0.0 if i == 0 else (i % 2 * 3.0 - 1.5))))
 		game.player.rig.camera.make_current()
 		await _snap("%s_seat" % a[k])
+		game._on_view(true)
 		var view := Camera3D.new()
 		view.fov = 60
 		root.add_child(view)
-		var back := me.global_basis.z
+		var back: Vector3 = me.global_basis.z
 		view.global_position = me.global_position + back * 7.0 + Vector3.UP * 2.6 + me.global_basis.x * 2.0
 		view.look_at(me.global_position - back * 8.0 + Vector3.UP * 0.6)
 		view.make_current()
 		await _snap("%s_chase" % a[k])
 		view.queue_free()
+		game._on_view(false)
 	quit()

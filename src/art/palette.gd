@@ -25,8 +25,8 @@ const ROWS := {
 	trunk = ["4f3530", "8a6250", "453e55", "7d748c"],
 	pine = ["1f4a48", "4c8470", "2a4a5e", "7fa3b0"],
 	pine_tip = ["33685c", "7aa883", "a8bcd2", "ffffff"],
-	leaf_gold = ["b8722a", "f2b04a", "b7bdd4", "eef1f8"],
-	leaf_rust = ["9c3f2c", "e57a4b", "a7a3c0", "e4e3f0"],
+	leaf_gold = ["b8722a", "f2b04a", "8a86a8", "dcd9ea"],
+	leaf_rust = ["9c3f2c", "e57a4b", "7d7198", "cfc6dc"],
 	leaf_olive = ["56683a", "9fa656", "8fa0ba", "d9e2ee"],
 	birch = ["b7aaa2", "f6ece0", "a9adc4", "f3f5fb"],
 	# Sky and light

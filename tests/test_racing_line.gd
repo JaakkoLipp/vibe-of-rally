@@ -17,8 +17,7 @@ func test_stays_on_road_and_bends_less() -> void:
 	var t: Track = _built()[0]
 	var line: RacingLine = _built()[1]
 	var ms: int = _built()[2]
-	# About 0.4 s alone; the runner runs every file at once, so leave room for that.
-	check(ms < 1500, "build took %d ms" % ms)
+	check(ms < 700, "build took %d ms" % ms)
 	note("line build %d ms" % ms)
 	var centre := 0.0
 	var driven := 0.0

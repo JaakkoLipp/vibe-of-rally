@@ -58,7 +58,8 @@ func test_pad_and_every_car() -> void:
 		game.player.keyboard.enabled = false
 		car.input.gear_request = 1
 		car.input.throttle = 0.6
-		await ticks(240)
+		# Long enough for a soft launch: the turbo is off boost here and the hatch is on snow.
+		await ticks(360)
 		check(car.speed > 3.0, "%s drives (%.1f m/s)" % [id, car.speed])
 	await _close()
 
