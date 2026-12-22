@@ -9,7 +9,7 @@ var car: Car
 var _foot := 1.0
 
 
-func _init(test: TestCase, car_name: String, surface := "tarmac", slope := 0.0) -> void:
+func _init(test: TestCase, car_name: String, surface := "tarmac", slope := 0.0, lane := 0.0) -> void:
 	case = test
 	car = Car.new()
 	car.spec = load("res://data/cars/%s.tres" % car_name)
@@ -18,7 +18,7 @@ func _init(test: TestCase, car_name: String, surface := "tarmac", slope := 0.0) 
 	car.input.auto_clutch = true
 	var up := Vector3(0.0, 1.0, tan(deg_to_rad(slope))).normalized()
 	var side := Vector3.RIGHT
-	car.reset_to(Transform3D(Basis(side, up, side.cross(up)), Vector3.ZERO))
+	car.reset_to(Transform3D(Basis(side, up, side.cross(up)), Vector3(lane, 0.0, 0.0)))
 
 
 func free_car() -> void:
