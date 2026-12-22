@@ -10,10 +10,13 @@ var limit := deg_to_rad(270.0)
 var _held: Array[bool] = [false, false]
 ## Rim point each hand holds, relative to the wheel.
 var _rim: PackedFloat32Array = [0.0, 0.0]
+## The hand must take a new rim point before it steers again, so the wheel cannot jump to it.
+var _stale: Array[bool] = [false, false]
 
 
 func grab(hand: int, hand_angle: float) -> void:
 	_held[hand] = true
+	_stale[hand] = false
 	_rim[hand] = wrapf(hand_angle - angle, -PI, PI)
 
 
@@ -23,6 +26,11 @@ func release(hand: int) -> void:
 
 func is_held(hand := -1) -> bool:
 	return _held[0] or _held[1] if hand < 0 else _held[hand]
+
+
+## Re-grips at the hand's next direction, without moving the wheel.
+func reanchor(hand: int) -> void:
+	_stale[hand] = true
 
 
 ## Rim angle of a holding hand, for drawing the glove.
@@ -36,7 +44,13 @@ func update(left: float, right: float) -> float:
 	var count := 0
 	for hand in 2:
 		var a := left if hand == 0 else right
-		if _held[hand] and not is_nan(a):
+		if not _held[hand]:
+			continue
+		if is_nan(a):
+			_stale[hand] = true
+		else:
+			if _stale[hand]:
+				grab(hand, a)
 			error += wrapf(a - _rim[hand] - angle, -PI, PI)
 			count += 1
 	if count > 0:

@@ -41,6 +41,11 @@ func rim_distance(at: Vector3) -> float:
 	return Vector2(Vector2(p.x, p.y).length() - wheel_radius, p.z).length()
 
 
+## Distance in front of or behind the plane of the wheel.
+func wheel_depth(at: Vector3) -> float:
+	return absf(_in_wheel(at).z)
+
+
 func rim_point(angle: float) -> Vector3:
 	return wheel_centre + wheel_basis() * Vector3(cos(angle), sin(angle), 0.0) * wheel_radius
 

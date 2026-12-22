@@ -48,8 +48,8 @@ func update(want: Vector2, allowed: Callable, dt: float) -> void:
 
 func _update_h(want: Vector2, allowed: Callable, dt: float) -> void:
 	if not held:
-		# Spring back to the gate it is in, or to the middle of neutral.
-		knob = knob.move_toward(slot(gear), 9.0 * dt)
+		# Spring back to the gate it is in, or to the middle of neutral, along the slots.
+		_spring_home(9.0 * dt)
 		return
 	want = want.clamp(Vector2(-1.0, -1.0), Vector2.ONE)
 	if absf(knob.y) <= NEUTRAL_BAND:
@@ -67,8 +67,13 @@ func _update_h(want: Vector2, allowed: Callable, dt: float) -> void:
 		_set_gear(0)
 		return
 	var target := gear_at(_column, side > 0.0)
+	if target > top_gear:
+		# No such gate: a wall, not a grind.
+		knob = Vector2(_column, NEUTRAL_BAND * 0.99 * side)
+		_set_gear(0)
+		return
 	if gear != target and y > TEETH:
-		if target > top_gear or not allowed.call(target):
+		if not allowed.call(target):
 			y = TEETH
 			blocked.emit()
 	knob = Vector2(_column, y * side)
@@ -76,6 +81,19 @@ func _update_h(want: Vector2, allowed: Callable, dt: float) -> void:
 		_set_gear(target)
 	elif y < DISENGAGE:
 		_set_gear(0)
+
+
+func _spring_home(step: float) -> void:
+	var home := slot(gear)
+	if not is_equal_approx(knob.x, home.x):
+		if not is_zero_approx(knob.y):
+			knob.y = move_toward(knob.y, 0.0, step)
+		else:
+			knob.x = move_toward(knob.x, home.x, step)
+	else:
+		knob.y = move_toward(knob.y, home.y, step)
+	# The car may have changed gear, so the column follows the lever, not the last hand.
+	_column = clampi(roundi(knob.x), -1, 1)
 
 
 func _update_sequential(want: Vector2, allowed: Callable, dt: float) -> void:
