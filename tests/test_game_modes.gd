@@ -55,6 +55,18 @@ func test_time_trial_keeps_the_ghost() -> void:
 	_choose(&"restart")
 	await _until(func() -> bool: return not game._busy and world.race.state == Race.State.COUNTDOWN, 20.0)
 	check(world.has_ghost, "the ghost is there from the start next time")
+	# A made-up lap round the middle of the road at a steady speed.
+	var times := PackedFloat32Array()
+	var places := PackedVector3Array()
+	var turns := PackedVector4Array()
+	for i in 1001:
+		times.append(i * 0.06)
+		places.append(world.track.point(i * world.track.length / 1000.0 - 0.5, 0.0))
+		turns.append(Vector4(0.0, 0.0, 0.0, 1.0))
+	var splits := world.quarter_times(GhostLap.make(60.0, times, places, turns))
+	check(splits.size() == 4, "four quarters")
+	for i in splits.size():
+		near(splits[i], (i + 1) * 15.0, 0.1, "quarter %d" % (i + 1))
 	_choose(&"main_menu")
 	await _until(func() -> bool: return not game._busy and game.menu.is_open, 20.0)
 	check(game._menu_info(GameMenu.Page.TRIAL).contains("1:01.000"), "the menu shows it: %s" % game._menu_info(GameMenu.Page.TRIAL))

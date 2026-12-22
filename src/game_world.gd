@@ -227,7 +227,28 @@ func load_ghost() -> void:
 	if ghost == null:
 		return
 	var there := Settings.ghost and FileAccess.file_exists(ghost_path())
-	show_ghost(GhostLap.load_from(ghost_path()) if there else null)
+	var lap := GhostLap.load_from(ghost_path()) if there else null
+	show_ghost(lap)
+	if lap != null:
+		feed.best_splits = quarter_times(lap)
+
+
+## When the ghost passed each quarter of the lap, so the first lap already has something to beat.
+func quarter_times(lap: GhostLap) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var quarter := track.length / RaceFeed.QUARTERS
+	var hint := -1
+	var t := 0.0
+	while t < lap.time and out.size() < RaceFeed.QUARTERS - 1:
+		var at := track.locate(lap.pose_at(t).origin, hint)
+		hint = int(at.z)
+		if int(at.x / quarter) == out.size() + 1:
+			out.append(t)
+		t += 0.02
+	if out.size() < RaceFeed.QUARTERS - 1:
+		return PackedFloat32Array()
+	out.append(lap.time)
+	return out
 
 
 func show_ghost(lap: GhostLap) -> void:
