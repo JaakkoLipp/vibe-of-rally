@@ -17,6 +17,7 @@ var count := 0
 var step := 0.0
 var winter := false
 var title := ""
+var def: TrackDef
 var pos: PackedVector3Array
 var dir: PackedVector3Array
 var right: PackedVector3Array
@@ -33,12 +34,13 @@ var ground: TrackGround
 
 static func build(def: TrackDef, snowy: bool) -> Track:
 	var t := Track.new()
+	t.def = def
 	t.winter = snowy
 	t.title = def.title
 	for id in SURFACE_IDS:
 		t.surfaces.append(load("res://data/surfaces/%s.tres" % id) as Surface)
 	t._resample(def)
-	t._shape()
+	t._shape(def.height_reach)
 	t._paint(def)
 	t.ground = TrackGround.new()
 	t.ground.setup(t)
@@ -93,13 +95,13 @@ func _resample(def: TrackDef) -> void:
 		bank[i] = lerpf(tilt[j], tilt[k], f)
 
 
-func _shape() -> void:
+func _shape(height_reach: int) -> void:
 	# Rounds off the joins between control points in height, width and bank.
 	var y: PackedFloat32Array = []
 	y.resize(count)
 	for i in count:
 		y[i] = pos[i].y
-	y = _smooth(y, 8)
+	y = _smooth(y, height_reach)
 	half_width = _smooth(half_width, 4)
 	bank = _smooth(bank, 5)
 	for i in count:

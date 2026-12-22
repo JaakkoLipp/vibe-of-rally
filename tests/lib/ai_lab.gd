@@ -27,10 +27,11 @@ class Run:
 	var braking: PackedFloat32Array = []
 
 
-func _track(winter: bool) -> Track:
-	if not _tracks.has(winter):
-		_tracks[winter] = Track.build(load("res://data/tracks/loop.tres"), winter)
-	return _tracks[winter]
+func _track(winter: bool, name := "loop") -> Track:
+	var key := "%s %s" % [name, winter]
+	if not _tracks.has(key):
+		_tracks[key] = Track.build(load("res://data/tracks/%s.tres" % name), winter)
+	return _tracks[key]
 
 
 func _spec(drive: int) -> CarSpec:

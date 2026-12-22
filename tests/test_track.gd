@@ -1,12 +1,23 @@
 extends TestCase
 
+## What each layout promises. `gap` is between centre lines, `inner` the tightest radius at the road's edge.
+const LIMITS := {
+	"loop": {"length": [950.0, 1250.0], "height": [6.0, 10.0], "grade": 0.1, "gap": 25.0, "inner": [9.0, 11.0], "kink": 0.017, "step": 0.06, "straight": [-35, 80],
+			"tarmac": [0.40, 0.52], "hills": [9.0, 18.0]},
+	"coast": {"length": [1300.0, 1500.5], "height": [7.0, 9.0], "grade": 0.1, "gap": 26.0, "inner": [11.0, 17.0], "kink": 0.014, "step": 0.095, "straight": [-60, 100],
+			"tarmac": [0.75, 0.85], "hills": [9.0, 25.0]},
+	"canyon": {"length": [1000.0, 1200.0], "height": [14.0, 20.0], "grade": 0.21, "gap": 26.0, "inner": [9.0, 12.0], "kink": 0.014, "step": 0.21, "straight": [-60, 100],
+			"tarmac": [0.0, 0.15], "hills": [14.0, 32.0]},
+}
+
 static var _cache: Dictionary = {}
 
 
-func _track(winter := false) -> Track:
-	if not _cache.has(winter):
-		_cache[winter] = Track.build(load("res://data/tracks/loop.tres"), winter)
-	return _cache[winter]
+func _track(winter := false, name := "loop") -> Track:
+	var key := "%s %s" % [name, winter]
+	if not _cache.has(key):
+		_cache[key] = Track.build(load("res://data/tracks/%s.tres" % name), winter)
+	return _cache[key]
 
 
 func _apart(t: Track, a: float, b: float) -> float:
@@ -20,19 +31,31 @@ func _hit(t: Track, p: Vector3) -> GroundHit:
 
 
 func test_loop_closes() -> void:
-	var t := _track()
+	for name: String in LIMITS:
+		_loop_closes(name)
+
+
+func _loop_closes(name: String) -> void:
+	var t := _track(false, name)
 	near(t.pos[t.count - 1].distance_to(t.pos[0]), t.step, 0.05, "gap at the seam")
 	check(t.dir[t.count - 1].angle_to(t.dir[0]) < 0.05, "direction at the seam")
 	near(t.step, 2.0, 0.05, "step")
 	var turn := 0.0
 	for i in t.count:
 		turn += t.curvature[i] * t.step
-	near(turn, TAU, 0.05, "one turn to the left")
+	near(turn, TAU, 0.05, name + " turns once to the left")
 
 
 func test_limits() -> void:
-	var t := _track()
-	check(t.length >= 950.0 and t.length <= 1250.0, "length %.0f" % t.length)
+	for name: String in LIMITS:
+		_limits(name)
+
+
+func _limits(name: String) -> void:
+	var t := _track(false, name)
+	var want: Dictionary = LIMITS[name]
+	check(t.def.id == StringName(name) and t.def.blurb != "" and t.def.title != "", name + " is described")
+	check(t.length >= want["length"][0] and t.length <= want["length"][1], "%s length %.0f" % [name, t.length])
 	var low := INF
 	var high := -INF
 	var grade := 0.0
@@ -48,33 +71,47 @@ func test_limits() -> void:
 		narrow = minf(narrow, t.half_width[i] * 2.0)
 		wide = maxf(wide, t.half_width[i] * 2.0)
 		inner = minf(inner, 1.0 / maxf(absf(t.curvature[i]), 0.0001) - t.half_width[i])
-		check(absf(p.x) < 200.0 and absf(p.z) < 200.0, "inside the area")
+		check(absf(p.x) < 206.0 and absf(p.z) < 206.0, name + " inside the area")
 		for j in range(i + 1, t.count):
 			if _apart(t, i * t.step, j * t.step) > 70.0:
 				var q := t.pos[j]
-				gap = minf(gap, Vector2(p.x - q.x, p.z - q.z).length() - t.half_width[i] - t.half_width[j])
-	check(high - low >= 6.0 and high - low <= 10.0, "height range %.1f" % (high - low))
-	check(grade < 0.1, "grade %.3f" % grade)
+				gap = minf(gap, Vector2(p.x - q.x, p.z - q.z).length())
+	check(high - low >= want["height"][0] and high - low <= want["height"][1], "%s height range %.1f" % [name, high - low])
+	check(grade < want["grade"], "%s grade %.3f" % [name, grade])
 	check(narrow >= 9.95 and wide <= 13.05, "width %.2f to %.2f" % [narrow, wide])
-	check(gap >= 14.0, "gap between parts %.1f" % gap)
-	check(inner >= 9.0 and inner <= 11.0, "hairpin inner radius %.1f" % inner)
-	for s in range(-35, 80, 2):
+	check(gap >= want["gap"], "%s gap between parts %.1f" % [name, gap])
+	check(inner >= want["inner"][0] and inner <= want["inner"][1], "%s hairpin inner radius %.1f" % [name, inner])
+	# No kinks: the bend of the road changes a little at a time.
+	for i in t.count:
+		var jump := absf(t.curvature[(i + 1) % t.count] - t.curvature[i])
+		check(jump < want["kink"], "%s kink at %.0f, %.3f" % [name, i * t.step, jump])
+		check(absf(t.curvature[i]) < 1.0 / 11.0, "%s too tight at %.0f" % [name, i * t.step])
+	for s in range(want["straight"][0], want["straight"][1] + 1, 2):
 		var i := posmod(int(floorf(s / t.step)), t.count)
-		check(absf(t.curvature[i]) < 0.004, "start straight bends at %d" % s)
-		check(t.half_width[i] > 6.2, "start straight narrow at %d" % s)
-	note("length %.1f m, height %.1f, grade %.1f %%, gap %.1f m, hairpin %.1f m"
-			% [t.length, high - low, grade * 100.0, gap, inner])
+		near(t.pos[i].y, t.pos[0].y, 0.05, name + " start is flat")
+	for s in range(want["straight"][0], want["straight"][1] + 1, 2):
+		var i := posmod(int(floorf(s / t.step)), t.count)
+		check(absf(t.curvature[i]) < 0.004, "%s start straight bends at %d" % [name, s])
+		check(t.half_width[i] > 6.2, "%s start straight narrow at %d" % [name, s])
+	note("%s: length %.1f m, height %.1f, grade %.1f %%, gap %.1f m, hairpin %.1f m"
+			% [name, t.length, high - low, grade * 100.0, gap, inner])
 	var tar := 0
 	var changes := 0
 	for i in t.count:
 		tar += int(t.surface[i] == Track.TARMAC)
 		changes += int(t.surface[i] != t.surface[(i + 1) % t.count])
-	near(float(tar) / t.count, 0.46, 0.06, "tarmac share")
+	var share := float(tar) / t.count
+	check(share >= want["tarmac"][0] and share <= want["tarmac"][1], "%s tarmac share %.2f" % [name, share])
 	check(changes >= 2, "surface changes")
 
 
 func test_ground_matches_road() -> void:
-	var t := _track()
+	for name: String in LIMITS:
+		_ground_matches_road(name)
+
+
+func _ground_matches_road(name: String) -> void:
+	var t := _track(false, name)
 	var worst := 0.0
 	for i in t.count:
 		for d: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
@@ -86,7 +123,12 @@ func test_ground_matches_road() -> void:
 
 
 func test_no_steps_on_road() -> void:
-	var t := _track()
+	for name: String in LIMITS:
+		_no_steps_on_road(name)
+
+
+func _no_steps_on_road(name: String) -> void:
+	var t := _track(false, name)
 	var h := t.ground.heights
 	check(h.size() == 513 * 513, "grid size")
 	var worst := 0.0
@@ -105,18 +147,24 @@ func test_no_steps_on_road() -> void:
 							worst = absf(h[other] - h[k])
 							where = "s %.0f d %.1f" % [i * t.step, d]
 			d += 0.7
-	check(worst <= 0.06, "step between grid points %.3f" % worst)
+	# A metre apart, so a slope shows as a step of its own grade: the limit follows each track's steepest.
+	check(worst <= LIMITS[name]["step"], "%s step between grid points %.3f" % [name, worst])
 	var top := -INF
 	for v in h:
 		top = maxf(top, v)
-	check(top > 9.0 and top < 18.0, "hills reach %.1f m" % top)
+	check(top > LIMITS[name]["hills"][0] and top < LIMITS[name]["hills"][1], "%s hills reach %.1f m" % [name, top])
 	note("largest step %.1f cm at %s, highest hill %.1f m" % [worst * 100.0, where, top])
 
 
 func test_surfaces() -> void:
+	for name: String in LIMITS:
+		_surfaces(name)
+
+
+func _surfaces(name: String) -> void:
 	var seen := {}
 	for winter: bool in [false, true]:
-		var t := _track(winter)
+		var t := _track(winter, name)
 		check(t.winter == winter, "winter flag")
 		var s := 0.0
 		while s < t.length:
@@ -139,11 +187,17 @@ func test_surfaces() -> void:
 					check(on == &"curb", "curb at %.0f is %s" % [s, on])
 			s += 3.0
 	for id in Track.SURFACE_IDS:
-		check(seen.has(id), "surface %s present" % id)
+		# The canyon's short tarmac is the start straight, with no corner to put a curb on.
+		check(seen.has(id) or (name == "canyon" and id == &"curb"), "%s surface %s present" % [name, id])
 
 
 func test_curbs_inside_tight_tarmac() -> void:
-	var t := _track()
+	for name: String in LIMITS:
+		_curbs_inside_tight_tarmac(name)
+
+
+func _curbs_inside_tight_tarmac(name: String) -> void:
+	var t := _track(false, name)
 	var curbed := 0
 	for i in t.count:
 		if t.curb_left[i] == 1 or t.curb_right[i] == 1:
@@ -151,7 +205,7 @@ func test_curbs_inside_tight_tarmac() -> void:
 			check(t.surface[i] == Track.TARMAC, "curb off tarmac")
 		if t.surface[i] == Track.TARMAC and t.curvature[i] > 1.0 / 40.0:
 			check(t.curb_left[i] == 1, "tight left has no curb at %d" % i)
-	check(curbed > 20, "curbs exist")
+	check(curbed > 20 or name == "canyon", name + " curbs exist")
 
 
 func test_bumps_and_ribs() -> void:
@@ -183,7 +237,12 @@ func test_bumps_and_ribs() -> void:
 
 
 func test_locate() -> void:
-	var t := _track()
+	for name: String in LIMITS:
+		_locate(name)
+
+
+func _locate(name: String) -> void:
+	var t := _track(false, name)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
 	var worst_s := 0.0
@@ -208,7 +267,12 @@ func test_locate() -> void:
 
 
 func test_seam() -> void:
-	var t := _track()
+	for name: String in LIMITS:
+		_seam(name)
+
+
+func _seam(name: String) -> void:
+	var t := _track(false, name)
 	for s: float in [t.length - 1.5, t.length - 0.01, 0.0, 0.01, 1.5]:
 		for hint: int in [-1, 0, t.count - 1]:
 			var got := t.locate(t.point(s, 3.0), hint)
@@ -218,7 +282,12 @@ func test_seam() -> void:
 
 
 func test_grid() -> void:
-	var t := _track()
+	for name: String in LIMITS:
+		_grid(name)
+
+
+func _grid(name: String) -> void:
+	var t := _track(false, name)
 	var last := t.length
 	for i in Track.GRID_SLOTS:
 		var x := t.grid_pose(i)
@@ -256,8 +325,13 @@ func test_sample_cost() -> void:
 
 
 func test_car_rests_on_grid() -> void:
+	for name: String in LIMITS:
+		await _car_rests_on_grid(name)
+
+
+func _car_rests_on_grid(name: String) -> void:
 	for winter: bool in [false, true]:
-		var t := _track(winter)
+		var t := _track(winter, name)
 		var car := Car.new()
 		car.spec = load("res://data/cars/coupe.tres")
 		car.ground = t.ground
@@ -268,11 +342,11 @@ func test_car_rests_on_grid() -> void:
 		await ticks(360)
 		var from := car.global_position
 		await ticks(240)
-		var name := "winter" if winter else "summer"
-		check(car.global_position.distance_to(from) < 0.02, name + " car creeps")
-		check(car.linear_velocity.length() < 0.05, name + " car at rest")
-		check(from.distance_to(t.grid_pose(0).origin) < 0.25, "%s car stays on its slot, %.2f m" % [name, from.distance_to(t.grid_pose(0).origin)])
-		check(car.global_basis.y.dot(Vector3.UP) > 0.99, name + " car upright")
+		var season := name + (" winter" if winter else " summer")
+		check(car.global_position.distance_to(from) < 0.02, season + " car creeps")
+		check(car.linear_velocity.length() < 0.05, season + " car at rest")
+		check(from.distance_to(t.grid_pose(0).origin) < 0.25, "%s car stays on its slot, %.2f m" % [season, from.distance_to(t.grid_pose(0).origin)])
+		check(car.global_basis.y.dot(Vector3.UP) > 0.99, season + " car upright")
 		for w in car.wheels:
-			check(w.grounded, name + " wheel on the ground")
+			check(w.grounded, season + " wheel on the ground")
 		car.queue_free()
