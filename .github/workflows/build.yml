@@ -1,0 +1,102 @@
+# Tests and builds the game. Every push to main replaces the "latest" release:
+# https://github.com/JaakkoLipp/vibe-of-rally/releases/latest
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the old run. Runs on main wait for each other, so releases stay in order.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: ~/godot
+          key: godot-editor-${{ hashFiles('tools/ci/install_godot.sh') }}
+      - run: tools/ci/install_godot.sh
+      - run: tests/run.sh
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: ~/godot
+          key: godot-templates-${{ hashFiles('tools/ci/install_godot.sh') }}
+      - run: tools/ci/install_godot.sh templates
+      - name: Export Steam Frame (ARM64)
+        run: tools/export_frame.sh
+      - name: Export Linux PC (x86_64)
+        run: |
+          mkdir -p build/linux_pc
+          godot --headless --xr-mode off --export-release "Linux PC (x86_64)" build/linux_pc/vibe_of_rally.x86_64
+      - name: Start the PC build
+        run: tools/ci/check_build.sh build/linux_pc/vibe_of_rally.x86_64
+      # Zipped here, because artifacts drop the executable bit.
+      - name: Pack
+        run: |
+          cd build
+          mv steam_frame vibe-of-rally-steam-frame
+          mv linux_pc vibe-of-rally-linux-pc
+          zip -r vibe-of-rally-steam-frame.zip vibe-of-rally-steam-frame
+          zip -r vibe-of-rally-linux-pc.zip vibe-of-rally-linux-pc
+      - uses: actions/upload-artifact@v7
+        with:
+          name: builds
+          path: build/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  # The headset is ARM64, so the build has to start on a real ARM64 machine before anyone gets it.
+  check-arm64:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: builds
+      - run: unzip -q vibe-of-rally-steam-frame.zip
+      - run: tools/ci/check_build.sh vibe-of-rally-steam-frame/vibe_of_rally.arm64
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [test, build, check-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: builds
+      - name: Replace the latest release
+        run: |
+          title="Latest build (${GITHUB_SHA::7})"
+          notes="Built from main at $GITHUB_SHA. See the README for how to put it on the Steam Frame."
+          if gh release view latest >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload latest ./*.zip --clobber
+            gh release edit latest --title "$title" --notes "$notes" --latest
+          else
+            gh release create latest ./*.zip --target "$GITHUB_SHA" --title "$title" --notes "$notes" --latest
+          fi

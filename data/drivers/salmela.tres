@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="DriverProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/drivers/driver_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+name = "Veikko Salmela"
+style = "Late braker"
+blurb = "Leaves the pedal alone until the last moment."
+brake_late = 1.0
+corner_speed = 0.995
+line_use = 0.95
+line_bias = 0.0
+throttle_aggression = 0.65
+passing = 0.65
+defending = 0.35
+mistake_rate = 0.05
+smoothness = 0.35
