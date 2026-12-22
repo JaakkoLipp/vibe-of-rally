@@ -117,7 +117,8 @@ the help text; signal `chosen(action, value)`. Its pages are listed in `Page`.
 A track event has `track`, `race` (`Race`, with `LAPS` = 4 and `FIELD` = 6 cars: the player plus five AI), `feed`, `notes`,
 `sign` (on the dash) and `confetti`. Time trial adds `recorder` and `ghost`. The test pad and the driving school have a
 `PadScenery` and no race; the school adds a `School` node when it starts.
-`ghost_path()`, `load_ghost()`, `keep_ghost(lap)` and `show_ghost(lap)` handle the saved lap.
+`ghost_path()`, `load_ghost()`, `keep_ghost(lap)` and `show_ghost(lap)` handle the saved lap. It is written on a worker thread;
+`finish_saving()` waits for it. `ghost_time` is the time to beat, also while the ghost is switched off.
 `quarter_times(lap)` turns a saved lap into the splits the feed compares against.
 `show_outside(on)` swaps to the outside car on a flat screen.
 
@@ -138,10 +139,12 @@ then opens the main menu. Race, cup, time trial and test pad are the same menu p
 | Pause page, or R while driving | Back on the road | Race `rescue(0)`, or the start pose on the pad |
 | Pause page | Restart | `DRIVE` from the grid |
 | Pause page | Main menu | Main menu (a school in progress sets `school_done`) |
-| Race ends | Race `over` | `RESULTS` with the table, then A or Enter: `STANDINGS` in a cup, main menu otherwise |
+| Race ends | Race `over` | `RESULTS` with the table, then A or Enter: `STANDINGS` in a cup, the Race page after a single race. The last race of a cup awards the trophy here |
 | School ends | `finished` | `RESULTS` ("Well done"), then the main menu |
 | `STANDINGS` | Enter or A | Next race of the cup, or, when the cup is over, the saved cup is cleared and the main menu opens |
+| `STANDINGS` | Menu or Esc | Main menu; the cup stays saved |
 
+Messages on the road have a rank (`_say`): a lesser one never replaces a more important one, and nothing replaces WRONG WAY.
 Enter and A are ignored for the first 1.5 s of a screen, so a button held through the finish does not skip the results.
 
 ### Looks

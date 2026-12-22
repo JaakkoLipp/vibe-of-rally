@@ -208,7 +208,7 @@ func test_race_by_hand() -> void:
 	check(game.screen == game.Screen.RESULTS and game.panel.visible, "results wait with the headset off")
 	await _press(R, &"ax_button")
 	await _until(func() -> bool: return not game._busy and game.menu.is_open, 20.0)
-	check(game.menu.page == GameMenu.Page.MAIN, "A goes on to the menu")
+	check(game.menu.page == GameMenu.Page.RACE, "A goes on to the race page, one press from another race")
 	await _vr_close()
 
 

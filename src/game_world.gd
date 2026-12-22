@@ -30,6 +30,8 @@ var bodies: Array[CarBody] = []
 var outside: CarBody
 var ghost: GhostCar
 var has_ghost := false
+## Lap time of the saved ghost, shown or not. INF if there is none to be had.
+var ghost_time := INF
 var recorder: GhostRecorder
 var confetti: Confetti
 var school: School
@@ -37,6 +39,11 @@ var school: School
 var _live: Node3D
 var _place := ""
 var _built := ""
+var _sign_hint := -1
+## The task writing a ghost to disk, -1 if none.
+var _saving := -1
+## Metres along the lap the pace sign is reading from.
+var sign_at := 0.0
 
 
 ## What the menu asks for, or the current race of a cup.
@@ -79,6 +86,7 @@ func _key() -> String:
 
 
 func clear() -> void:
+	finish_saving()
 	if _live != null:
 		_live.free()
 	_live = null
@@ -93,6 +101,8 @@ func clear() -> void:
 	outside = null
 	ghost = null
 	has_ghost = false
+	ghost_time = INF
+	_sign_hint = -1
 	recorder = null
 	confetti = null
 	school = null
@@ -226,8 +236,10 @@ func ghost_path() -> String:
 func load_ghost() -> void:
 	if ghost == null:
 		return
-	var there := Settings.ghost and FileAccess.file_exists(ghost_path())
-	var lap := GhostLap.load_from(ghost_path()) if there else null
+	finish_saving()
+	var saved := GhostLap.load_from(ghost_path())
+	ghost_time = saved.time if saved != null else INF
+	var lap := saved if Settings.ghost else null
 	show_ghost(lap)
 	if lap != null:
 		feed.best_splits = quarter_times(lap)
@@ -263,10 +275,26 @@ func show_ghost(lap: GhostLap) -> void:
 func keep_ghost(lap: GhostLap) -> void:
 	if lap == null:
 		return
+	finish_saving()
 	DirAccess.make_dir_recursive_absolute(ghost_dir)
-	lap.save_to(ghost_path())
+	ghost_time = lap.time
+	# Writing takes several milliseconds, too long for the physics tick at the line.
+	# A lambda, because it holds on to the lap; with the ghost switched off nothing else does.
+	var path := ghost_path()
+	_saving = WorkerThreadPool.add_task(func() -> void: lap.save_to(path))
 	if Settings.ghost:
 		show_ghost(lap)
+
+
+## Waits until the last ghost is on disk.
+func finish_saving() -> void:
+	if _saving >= 0:
+		WorkerThreadPool.wait_for_task_completion(_saving)
+		_saving = -1
+
+
+func _exit_tree() -> void:
+	finish_saving()
 
 
 func show_outside(on: bool) -> void:
@@ -285,7 +313,11 @@ func _process(_dt: float) -> void:
 	if outside != null:
 		outside.shade = bodies[0].shade
 	if sign != null:
-		sign.update(notes.ahead(fposmod(race.timers[0].progress, track.length)), cars[0].speed)
+		# Where the car is now, not the furthest it has been: after a rescue the corner is ahead again.
+		var at := track.locate(cars[0].global_position, _sign_hint)
+		_sign_hint = int(at.z)
+		sign_at = at.x
+		sign.update(notes.ahead(sign_at), cars[0].speed)
 	if ghost != null and race.state == Race.State.RACING:
 		# The timer moves in physics ticks. Between two of them the ghost has to move as well.
 		var tick := 1.0 / Engine.physics_ticks_per_second

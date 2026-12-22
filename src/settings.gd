@@ -13,7 +13,7 @@ const CAR_ORDER: Array[StringName] = [&"coupe", &"hatch", &"turbo"]
 const TRACK_ORDER: Array[StringName] = [&"loop", &"coast", &"canyon"]
 const KEYS: Array[StringName] = [&"grip_toggle", &"auto_clutch", &"steering_range", &"refresh_rate",
 		&"image_mode", &"readout", &"volume", &"car_id", &"winter", &"level", &"mode", &"auto_gears", &"music",
-		&"ghost", &"track_id", &"school_done"]
+		&"ghost", &"track_id", &"school_done", &"last_mode"]
 
 ## Tests point this elsewhere.
 static var path := "user://settings.cfg"
@@ -39,6 +39,8 @@ static var ghost := true
 static var track_id := &"loop"
 ## The driving school was finished or skipped, so the menu stops suggesting it.
 static var school_done := false
+## What was last started, so the main menu opens on it.
+static var last_mode := Mode.RACE
 
 
 static func reset() -> void:
@@ -58,6 +60,7 @@ static func reset() -> void:
 	ghost = true
 	track_id = &"loop"
 	school_done = false
+	last_mode = Mode.RACE
 
 
 ## Named get/set so callers and the menu can work with a key.
@@ -79,6 +82,7 @@ static func get_value(key: StringName) -> Variant:
 		&"ghost": return ghost
 		&"track_id": return track_id
 		&"school_done": return school_done
+		&"last_mode": return last_mode
 	return null
 
 
@@ -115,6 +119,8 @@ static func set_value(key: StringName, value: Variant) -> void:
 			if number and int(value) >= 0 and int(value) <= 2: level = int(value)
 		&"mode":
 			if number and int(value) >= 0 and int(value) < Mode.size(): mode = int(value) as Mode
+		&"last_mode":
+			if number and int(value) >= 0 and int(value) < Mode.size(): last_mode = int(value) as Mode
 		&"volume":
 			if number: volume = clampf(value, 0.0, 1.0)
 		&"car_id":

@@ -35,6 +35,8 @@ var selected := 0
 var info: Callable
 ## A cup is waiting to be continued.
 var cup_saved := false
+## Which controls the help lines talk about.
+var vr := false
 
 var _kind := Kind.MAIN
 var _rows: Array[Dictionary] = []
@@ -106,6 +108,15 @@ func open(kind: Kind) -> void:
 	# A stick already pushed (the clutch) must be let go before it moves the cursor.
 	_stick_armed = false
 	_show_page(Page.MAIN if kind == Kind.MAIN else Page.PAUSE)
+
+
+## Straight to a page under the main one, as if its row had been pressed.
+func open_page(which: Page) -> void:
+	open(Kind.MAIN)
+	for id: StringName in SETUP:
+		if SETUP[id][0] == which:
+			Settings.mode = SETUP[id][1]
+			_show_page(which)
 
 
 func close() -> void:
@@ -263,7 +274,8 @@ func _show_page(which: Page) -> void:
 		Page.RACE:
 			_rows = [_track_row(), _season_row(), _car_row(), _level_row(), _button(&"start", "Start", "To the grid."), _back_row()]
 		Page.CUP:
-			_rows = [_car_row(), _level_row(), _button(&"start", "New cup", "Four races. The best total wins.")]
+			_rows = [_car_row(), _level_row(), _button(&"start", "New cup",
+					"Throws the saved cup away and starts at race 1." if cup_saved else "Four races. The best total wins.")]
 			if cup_saved:
 				_rows.push_front(_button(&"continue_cup", "Continue cup", "On to the next race."))
 			_rows.append(_back_row())
@@ -284,6 +296,9 @@ func _show_page(which: Page) -> void:
 			]
 			if mode == Settings.Mode.TEST_PAD or mode == Settings.Mode.SCHOOL:
 				_rows.remove_at(1)
+			elif mode == Settings.Mode.CUP:
+				_rows[2]["help"] = "Nothing is scored before the flag. This race starts over."
+				_rows[4]["help"] = "The cup is saved. This race starts over when you come back."
 		Page.OPTIONS:
 			var volumes := []
 			var percents := []
@@ -296,7 +311,7 @@ func _show_page(which: Page) -> void:
 				_option(&"auto_gears", "Gears", [false, true], ["Manual", "Automatic"],
 						"Automatic changes gear for you, clutch included. Hold the brake to reverse."),
 				_option(&"auto_clutch", "Clutch", [false, true], ["Manual", "Automatic"],
-						"Manual: push the left stick down for the clutch."),
+						"Manual: %s for the clutch." % ("push the left stick down" if vr else "hold Shift")),
 				_option(&"steering_range", "Steering", Settings.STEERING_RANGES,
 						["360°", "540°", "720°", "900°"], "Turn of the wheel from lock to lock."),
 				_option(&"refresh_rate", "Refresh rate", Settings.REFRESH_RATES, ["120 Hz", "90 Hz"],
@@ -312,7 +327,11 @@ func _show_page(which: Page) -> void:
 	_title.text = TITLES[which]
 	selected = 0
 	if which == Page.MAIN:
-		selected = _row_index(&"race" if Settings.school_done else &"school")
+		var last: StringName = &"race"
+		for id: StringName in SETUP:
+			if SETUP[id][1] == Settings.last_mode:
+				last = id
+		selected = _row_index(last if Settings.school_done else &"school")
 	elif row_ids().has(&"start"):
 		selected = _row_index(&"continue_cup") if row_ids().has(&"continue_cup") else _row_index(&"start")
 	_refresh()
@@ -405,6 +424,10 @@ static func sharp_font() -> Font:
 		copy.msdf_pixel_range = 8
 		copy.msdf_size = 48
 		copy.clear_cache()
+		# A letter costs a few milliseconds the first time it shows. Pay for all of them here, while the game loads,
+		# not as a hitch at the first lap time. Add any new signs our texts use.
+		for signs: Vector2i in [Vector2i(32, 126), Vector2i(0xB0, 0xB0), Vector2i(0x2039, 0x203A)]:
+			copy.render_range(0, Vector2i(48, 0), signs.x, signs.y)
 		_font = copy
 	return _font
 

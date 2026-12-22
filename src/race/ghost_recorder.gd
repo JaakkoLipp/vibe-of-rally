@@ -10,11 +10,15 @@ var _rot: PackedVector4Array = []
 var _clock := 0.0
 var _next := 0.0
 var _last := Transform3D.IDENTITY
+var _velocity := Vector3.ZERO
+var _lead := 0.0
 var _running := false
 
 
-## Throws away what was recorded and begins a new lap.
-func start() -> void:
+## Throws away what was recorded and begins a new lap. lead: how long ago the line was crossed, if the lap
+## began between two ticks.
+func start(lead := 0.0) -> void:
+	_lead = clampf(lead, 0.0, INTERVAL * 0.5)
 	_t.clear()
 	_pos.clear()
 	_rot.clear()
@@ -27,9 +31,14 @@ func start() -> void:
 func sample(car: Car, dt: float) -> void:
 	if not _running:
 		return
+	_last = car.global_transform
+	_velocity = car.linear_velocity
 	if not _t.is_empty():
 		_clock += dt
-	_last = car.global_transform
+	elif _lead > 0.0:
+		_add(0.0, _last.translated(-_velocity * _lead))
+		_clock = _lead
+		_next = INTERVAL
 	if _clock > GhostLap.MAX_TIME:
 		# Parked, not racing: there is no lap in this.
 		_running = false
@@ -53,7 +62,8 @@ func finish(time: float) -> GhostLap:
 		_t.remove_at(_t.size() - 1)
 		_pos.remove_at(_pos.size() - 1)
 		_rot.remove_at(_rot.size() - 1)
-	_add(time, _last)
+	# The last tick was a little before the line.
+	_add(time, _last.translated(_velocity * clampf(time - _clock, 0.0, INTERVAL * 0.5)))
 	return GhostLap.make(time, _t.duplicate(), _pos.duplicate(), _rot.duplicate())
 
 
