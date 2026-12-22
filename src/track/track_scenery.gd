@@ -151,6 +151,9 @@ func collision_boxes() -> Array:
 	var out: Array = props.boxes.duplicate()
 	var near := []
 	for kind: int in Scatter.TREES + [Scatter.Kind.ROCK]:
+		# On the coast this slot is a flowering shrub and in the canyon a twig bush: driven through, like the rest.
+		if kind == Scatter.Kind.RUST and (look == &"coast" or look == &"canyon"):
+			continue
 		for item: Scatter.Item in scatter.items[kind]:
 			if kind == Scatter.Kind.ROCK and item.size < 0.7:
 				continue

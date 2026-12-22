@@ -60,6 +60,10 @@ var look := &"autumn"
 var sea := -INF
 ## Where the water begins, one x per metre of z.
 var _shore := PackedFloat32Array()
+## How much sand the dunes of the coast's gravel run add, on the 1 m grid. Empty elsewhere.
+var _dune := PackedFloat32Array()
+## Centre x, z and radius of each of those dunes.
+var dunes: Array[Vector3] = []
 ## Terrain height of each 2 m vertex, sunk under the road.
 var _y := PackedFloat32Array()
 var _fine := PackedByteArray()
@@ -80,7 +84,10 @@ func setup(t: Track) -> void:
 	_rng.seed = 1234
 	if look == &"coast":
 		_shape_coast()
+		_raise_dunes()
 	_make_grid()
+	if look == &"coast":
+		_match_coast()
 
 
 ## Distance from the road edge in metres, negative on the road. INF more than about 18 m away.
@@ -163,6 +170,81 @@ func _shape_coast() -> void:
 	ground.heights = heights
 
 
+## Height of the dune sand at a point.
+func dune_at(x: float, z: float) -> float:
+	if _dune.is_empty():
+		return 0.0
+	return _dune[clampi(roundi(z + HALF), 0, TrackGround.POINTS - 1) * TrackGround.POINTS
+			+ clampi(roundi(x + HALF), 0, TrackGround.POINTS - 1)]
+
+
+## True inside the track's gravel zone, which lies under snow in winter and keeps its dunes.
+func _on_gravel_run(part: float) -> bool:
+	return track.def != null and track.def.zones.any(func(zone: Dictionary) -> bool:
+		return zone.surface == &"gravel" and part >= zone.from and part < zone.to)
+
+
+## Long low dunes beside the gravel, both sides in turn. They are land like any other: a car runs up one and
+## back down, and they keep clear of every stretch of road.
+func _raise_dunes() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 808
+	var points := TrackGround.POINTS
+	var ground := track.ground
+	var heights := ground.heights
+	_dune.resize(points * points)
+	var side := 1.0
+	var i := 0
+	while i < track.count:
+		if not _on_gravel_run(i * track.step / track.length):
+			i += 1
+			continue
+		side = -side
+		var radius := rng.randf_range(7.5, 11.0)
+		var tall := rng.randf_range(1.5, 2.8)
+		var c := track.pos[i] + track.right[i] * side * (track.half_width[i] + radius * 0.8 + rng.randf_range(2.0, 6.0))
+		var along := Vector2(track.dir[i].x, track.dir[i].z).rotated(rng.randf_range(-0.3, 0.3))
+		i += rng.randi_range(5, 8)
+		if c.x > shore_x(c.z) - 36.0:
+			continue
+		dunes.append(Vector3(c.x, c.z, radius))
+		var reach := ceili(radius * 1.7)
+		for iz in range(maxi(0, int(c.z + HALF) - reach), mini(points, int(c.z + HALF) + reach + 1)):
+			for ix in range(maxi(0, int(c.x + HALF) - reach), mini(points, int(c.x + HALF) + reach + 1)):
+				var off := Vector2(ix - HALF - c.x, iz - HALF - c.z)
+				var u := off.dot(along) / (radius * 1.7)
+				var v := off.cross(along) / radius
+				var q := 1.0 - u * u - v * v
+				if q <= 0.0:
+					continue
+				var k := iz * points + ix
+				var lift := tall * q * q * smoothstep(3.6, 9.0, edge_distance(ix - HALF, iz - HALF))
+				if lift > _dune[k]:
+					heights[k] += lift - _dune[k]
+					_dune[k] = lift
+	ground.heights = heights
+
+
+## The carve works on the 1 m physics grid but the land is drawn 2 to 4 m coarser, and a car would sink into
+## the shore. So on the coast the wheels get the drawn facets everywhere off the road and its verge.
+func _match_coast() -> void:
+	var ground := track.ground
+	var heights := ground.heights
+	var points := TrackGround.POINTS
+	for iz in points:
+		var row := (iz >> 1) * GRID
+		# Every 1 m point is a corner of a facet or the middle of one of its edges or of its diagonal.
+		var down := (iz & 1) * GRID
+		for ix in points:
+			var k := iz * points + ix
+			var near := row + (ix >> 1)
+			var drawn := (_y[near] + _y[near + down + (ix & 1)]) * 0.5
+			# Most of the map already agrees; only the rest is worth the distance to the road.
+			if absf(drawn - heights[k]) > 0.04 and edge_distance(ix - HALF, iz - HALF) >= VERGE:
+				heights[k] = drawn
+	ground.heights = heights
+
+
 func _make_grid() -> void:
 	_y.resize(GRID * GRID)
 	_fine.resize(128 * 128)
@@ -238,7 +320,7 @@ func land_row(x: float, z: float, y: float, slope: float) -> StringName:
 	if look == &"coast":
 		if y < sea + 0.55:
 			return &"rock" if slope < 0.985 else &"beach"
-		if y < sea + 1.15:
+		if y < sea + 1.15 or dune_at(x, z) > 0.3:
 			return &"beach"
 	if slope < (0.85 if look == &"coast" else 0.9):
 		return &"rock" if look == &"coast" else &"earth"
@@ -539,31 +621,44 @@ func _verge(i: int, side: int) -> void:
 	if track.winter:
 		out = PackedFloat32Array([0.0, 0.55, 1.15, 1.85, VERGE])
 		up = PackedFloat32Array([LIFT, 0.05, 0.27, 0.17, -SINK - 0.03])
+	var coast := look == &"coast"
 	for k in 4:
 		var p: Array[Vector3] = []
 		var sample: Array[int] = [i, i, j, j]
 		var col: Array[int] = [k, k + 1, k + 1, k]
 		var uv: Array[Vector2] = []
-		var meadow := k == 3 or (k == 2 and _rng.randf() < 0.45)
+		# The coast's grass starts along one wavy line, not in square bites.
+		var meadow := k == 3 or (k == 2 and (coast or _rng.randf() < 0.45))
 		var dirt: StringName = &"gravel" if track.surface[i] != Track.TARMAC and k == 0 else &"verge"
 		for v in 4:
 			var d := (track.half_width[sample[v]] + out[col[v]]) * side
 			var rough := up[col[v]]
 			if track.winter and col[v] == 2:
 				rough += _patch.get_noise_2d(sample[v] * 7.0, side * 40.0) * 0.12
+			if coast and not track.winter and col[v] == 2:
+				d += _patch.get_noise_2d(sample[v] * 9.0, side * 31.0) * 0.9 * side
 			p.append(_road_point(sample[v], d, rough))
 			if meadow and not track.winter:
 				var row := land_row(p[v].x, p[v].z, p[v].y, 1.0)
-				uv.append(_uv(row, land_shade(p[v].x, p[v].z)))
+				if coast and (row == &"grass" or row == &"grass_dry"):
+					uv.append(_meadow_uv(p[v], 0.0))
+				else:
+					uv.append(_uv(row, land_shade(p[v].x, p[v].z)))
 			else:
 				var shade := 0.65 + _patch.get_noise_2d(p[v].x * 3.0, p[v].z * 3.0) * 0.5
 				if track.winter:
-					shade = [0.9, 0.35, 1.0, 0.7, 0.75][col[v]]
+					# The coast's banks are softer: sea light on snow needs no hard stripes.
+					shade = ([0.9, 0.68, 0.95, 0.85, 0.8] if coast else [0.9, 0.35, 1.0, 0.7, 0.75])[col[v]]
 				uv.append(_uv(dirt, shade))
 		var soup := _soup(track.pos[i].x, track.pos[i].z)
 		# Rows within one triangle must match, or the palette would blend through unrelated colours.
+		# The two meadow grasses are neighbouring rows, so those may blend.
+		var low := _uv(&"grass", 0.0).y
+		var high := _uv(&"grass_dry", 0.0).y
+		var blends := coast and uv.all(func(at: Vector2) -> bool: return at.y >= low - 0.001 and at.y <= high + 0.001)
 		for v: int in [1, 2, 3]:
-			uv[v].y = uv[0].y
+			if not blends:
+				uv[v].y = uv[0].y
 		soup.tri(p[0], p[1], p[2], uv[0], uv[1], uv[2])
 		soup.tri(p[0], p[2], p[3], uv[0], uv[2], uv[3])
 

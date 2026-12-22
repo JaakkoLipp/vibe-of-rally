@@ -105,12 +105,14 @@ func _clear(p: Vector3, radius: float) -> void:
 func _plan_start() -> void:
 	var w := _half(GANTRY_S)
 	_gantry = _at(GANTRY_S, 0.0)
-	_add(&"gantry", _gantry, {span = w + 1.6})
+	# Legs a car running wide at the start does not catch.
+	var reach := w + (3.0 if look == &"coast" else 1.6)
+	_add(&"gantry", _gantry, {span = reach})
 	for side: float in [-1.0, 1.0]:
-		var leg := _at(GANTRY_S, side * (w + 1.6))
+		var leg := _at(GANTRY_S, side * reach)
 		_solid(leg, Vector3(0.6, 5.6, 0.6))
 		_clear(leg.origin, 4.0)
-	shadows.append([_gantry, Vector3((w + 1.6) * 2.0, 0.45, 0.5), 5.0])
+	shadows.append([_gantry, Vector3(reach * 2.0, 0.45, 0.5), 5.0])
 	shadows.append([_gantry, Vector3(9.0, 1.3, 0.25), 5.55])
 	# Spectators on a bank to the right, behind planks.
 	_barrier(&"planks", -40.0, 20.0, 1.0, 3.4)
@@ -327,7 +329,8 @@ func _plan_boards() -> void:
 		for k in range(-6, 7):
 			straight = straight and absf(_track.curvature[posmod(i + k, _track.count)]) < 1.0 / 90.0
 		var side := 1.0 if made % 2 == 0 else -1.0
-		var xf := _at(s, side * (_half(s) + 4.2))
+		# Turned boards reach a metre towards the road; on the coast they stand that much further back.
+		var xf := _at(s, side * (_half(s) + (4.9 if look == &"coast" else 4.2)))
 		if straight and _free(xf.origin, 1.8) and (look == &"autumn" or _unclaimed(xf.origin, 2.0)):
 			# Turned half way towards the road so it reads on approach.
 			xf.basis = xf.basis.rotated(Vector3.UP, -side * 0.55)
@@ -747,6 +750,11 @@ func _plan_coast() -> void:
 			var xf: Transform3D = spot[0]
 			# The sails face the road.
 			var turned := Transform3D(Basis(Vector3.UP, atan2(xf.basis.x.x, xf.basis.x.z) + (PI if spot[1] > 0.0 else 0.0)), xf.origin)
+			# Set on the lowest ground under it, so no side hangs in the air on a slope.
+			for k in 8:
+				var a := TAU * k / 8.0
+				var foot := turned.origin + Vector3(cos(a), 0.0, sin(a)) * 2.9
+				turned.origin.y = minf(turned.origin.y, _ground.terrain_y(foot.x, foot.z) + 0.3)
 			_add(&"windmill", turned, {bright = true})
 			_solid(turned, Vector3(4.4, 9.0, 4.4), false)
 			casters.append(["mill", PackedVector2Array([Vector2(0, 1), Vector2(3.4, 0.7), Vector2(4.4, 0.05)]), xf.origin, 2.6])
@@ -794,6 +802,10 @@ func _plan_harbour() -> void:
 	_clear(p, 12.0)
 
 
+## Walls and posts stand this far out from the shore road, so a car can run three metres wide.
+const COAST_EDGE := 4.0
+
+
 ## Stone walls and white posts between the shore road and the sea.
 func _plan_sea_wall() -> void:
 	var s := 26.0
@@ -815,13 +827,13 @@ func _plan_sea_wall() -> void:
 			harbour = harbour or absf(_at(check, 0.0).origin.z - _harbour_z) < 34.0
 			check += 4.0
 		if turn % 2 == 0 and not harbour:
-			_barrier(&"wall", s, end, side, 3.3)
+			_barrier(&"wall", s, end, side, COAST_EDGE)
 		else:
 			var at := s
 			while at < end:
-				var xf := _at(at, side * (_half(at) + 2.9))
+				var xf := _at(at, side * (_half(at) + COAST_EDGE))
 				if _free(xf.origin, 0.6):
-					_add(&"post", xf)
+					_add(&"post", xf, {winter = _track.winter})
 					_solid(xf, Vector3(0.22, 0.95, 0.22))
 				at += 3.4
 		turn += 1
@@ -1206,9 +1218,11 @@ func _make_wall(mb: MeshBuilder, data: Dictionary) -> void:
 	mb.xf = at
 
 
-func _make_post(mb: MeshBuilder, _data: Dictionary) -> void:
-	mb.paint(&"line_white", 0.9).box(Vector3(0.18, 0.9, 0.18), Vector3(0.0, 0.4, 0.0), 0.04)
-	mb.paint(&"banner_red", 0.7).box(Vector3(0.2, 0.2, 0.2), Vector3(0.0, 0.86, 0.0))
+func _make_post(mb: MeshBuilder, data: Dictionary) -> void:
+	# White posts vanish against snow, so in winter they are red with white heads.
+	var winter: bool = data.get("winter", false)
+	mb.paint(&"banner_red" if winter else &"line_white", 0.9).box(Vector3(0.18, 0.9, 0.18), Vector3(0.0, 0.4, 0.0), 0.04)
+	mb.paint(&"line_white" if winter else &"banner_red", 0.7).box(Vector3(0.2, 0.2, 0.2), Vector3(0.0, 0.86, 0.0))
 
 
 func _make_windmill(mb: MeshBuilder, _data: Dictionary) -> void:

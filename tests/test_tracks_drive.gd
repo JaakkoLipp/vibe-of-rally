@@ -42,9 +42,25 @@ func _fly(t: Track, r: Run, laps: int, limit: float) -> Array[Dictionary]:
 	return flights
 
 
+## The land under each track as its scenery leaves it. The seasons share it, so it is built once.
+static var _land := {}
+
+
+## The scenery shapes the ground the wheels stand on (the coast carves it down to the sea).
+func _shape(t: Track, name: String) -> void:
+	if not _land.has(name):
+		var woods := TrackScenery.new()
+		tree.root.add_child(woods)
+		woods.setup(t)
+		woods.free()
+		_land[name] = t.ground.heights
+	t.ground.heights = _land[name]
+
+
 ## Two laps in one season on one track: no rescues, on the road, close to the predicted time.
 func _drive(name: String, winter: bool) -> void:
 	var t := _track(winter, name)
+	_shape(t, name)
 	var spec := _spec(0)
 	var line := RacingLine.build(t, spec)
 	var r := _run_of(t, line, spec, "holt", 2, 7)

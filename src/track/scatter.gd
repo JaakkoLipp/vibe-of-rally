@@ -222,6 +222,8 @@ func plan(t: Track, ground: TrackMesh, keep_clear: Array[Vector3]) -> void:
 	if look == &"coast":
 		_shore_rocks()
 	_strew()
+	if look == &"coast":
+		_marram()
 
 
 ## Keeps the inside of tight bends open, so the driver can see where the road goes.
@@ -251,6 +253,9 @@ func _add(kind: int, x: float, z: float, size: float, edge: float, sink := 0.05)
 	# Nothing grows in the sea, and the shore stays open so that the water can be seen.
 	if _ground.look == &"coast" and (item.at.y < _ground.sea + (2.0 if kind in TREES else 0.7)
 			or (kind in TREES and x > _ground.shore_x(z) - 26.0 and _rng.randf() < 0.85)):
+		return
+	# Dunes are bare sand: nothing but their own grass grows there.
+	if kind != Kind.GRASS and kind != Kind.STONE and _ground.dune_at(x, z) > 0.25:
 		return
 	item.size = size
 	item.yaw = _rng.randf() * TAU
@@ -402,6 +407,20 @@ func _shore_rocks() -> void:
 			var edge := _ground.edge_distance(p.x, p.y)
 			if edge > 5.0 and _clear_of(p.x, p.y, 0.5):
 				_add(Kind.ROCK, p.x, p.y, big / (1.0 + k * 0.45), edge, 0.15)
+
+
+## Clumps of tall beach grass along the crests of the dunes.
+func _marram() -> void:
+	for dune in _ground.dunes:
+		for clump in 7:
+			var x := dune.x + _rng.randf_range(-0.7, 0.7) * dune.z
+			var z := dune.y + _rng.randf_range(-0.7, 0.7) * dune.z
+			for k in 4:
+				var px := x + _rng.randf_range(-0.8, 0.8)
+				var pz := z + _rng.randf_range(-0.8, 0.8)
+				var edge := _ground.edge_distance(px, pz)
+				if edge > 4.0 and _ground.dune_at(px, pz) > 0.4:
+					_add(Kind.GRASS, px, pz, _rng.randf_range(1.5, 2.6), edge, 0.05)
 
 
 ## Grass tufts and loose stones, thickest within four metres of the road edge.

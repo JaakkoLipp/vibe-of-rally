@@ -23,6 +23,17 @@ func _scenery(winter := false, look := &"autumn") -> TrackScenery:
 	return _built[key]
 
 
+## A track as the game builds it: its own look, and on the coast its own land carved down to the sea.
+func _real(id: String) -> TrackScenery:
+	if not _built.has(id):
+		var scenery := TrackScenery.new()
+		tree.root.add_child(scenery)
+		scenery.setup(Track.build(load("res://data/tracks/%s.tres" % id), false))
+		tree.root.remove_child(scenery)
+		_built[id] = scenery
+	return _built[id]
+
+
 ## Distance from the road edge, worked out the slow way so it does not lean on the code under test.
 func _edge(t: Track, p: Vector3) -> float:
 	var best := INF
@@ -124,6 +135,125 @@ func test_collision_matches_ground() -> void:
 	check(s.body.get_child_count() - 1 <= TrackScenery.MAX_BOXES, "%d boxes" % (s.body.get_child_count() - 1))
 	note("%d collision boxes, %d of them trackside" % [s.body.get_child_count() - 1, s.props.boxes.size()])
 	tree.root.remove_child(s)
+
+
+## Read from the meshes themselves: the land a player sees is what the wheels must stand on.
+func test_drawn_ground_is_the_driven_ground() -> void:
+	for id: String in ["loop", "coast", "canyon"]:
+		var s := _real(id)
+		var t := s.track
+		var drawn := _ground_faces(s)
+		var worst := 0.0
+		var where := Vector3.ZERO
+		var over := 0
+		var total := 0
+		for i in range(0, t.count, 2):
+			for side: float in [-1.0, 1.0]:
+				for step in 27:
+					# From a metre past the verge to 30 m out.
+					var p := t.pos[i] + t.right[i] * side * (t.half_width[i] + TrackMesh.VERGE + 1.0 + step)
+					if maxf(absf(p.x), absf(p.z)) > 254.0 or s.terrain.edge_distance(p.x, p.z) < TrackMesh.VERGE + 1.0:
+						continue
+					var top := -INF
+					for f: PackedVector3Array in drawn.get(Vector2i(floori(p.x / 4.0), floori(p.z / 4.0)), []):
+						var hit: Variant = Geometry3D.ray_intersects_triangle(Vector3(p.x, 100.0, p.z), Vector3.DOWN,
+								f[0], f[1], f[2])
+						if hit != null:
+							top = maxf(top, (hit as Vector3).y)
+					# The deep sea bed is not drawn.
+					if top == -INF:
+						continue
+					var off := absf(top - t.ground.height_at(p.x, p.z))
+					total += 1
+					over += int(off > 0.1)
+					if off > worst:
+						worst = off
+						where = p
+		note("%s: drawn and driven ground differ by %.3f m at most, %d of %d points over 0.1 m" % [id, worst, over, total])
+		check(total > 8000, "%s: only %d points" % [id, total])
+		check(worst < 0.2, "%s: ground is %.2f m off at %s" % [id, worst, where])
+		check(over < total / 200, "%s: %d of %d points over 0.1 m" % [id, over, total])
+
+
+## The ground meshes' triangles, filed by 4 m cell.
+func _ground_faces(s: TrackScenery) -> Dictionary:
+	var out := {}
+	for node in s.get_children():
+		if not (node is MeshInstance3D and String(node.name).begins_with("Ground_")):
+			continue
+		var faces := (node as MeshInstance3D).mesh.get_faces()
+		for k in range(0, faces.size(), 3):
+			var f := faces.slice(k, k + 3)
+			for cx in range(floori(minf(f[0].x, minf(f[1].x, f[2].x)) / 4.0), floori(maxf(f[0].x, maxf(f[1].x, f[2].x)) / 4.0) + 1):
+				for cz in range(floori(minf(f[0].z, minf(f[1].z, f[2].z)) / 4.0), floori(maxf(f[0].z, maxf(f[1].z, f[2].z)) / 4.0) + 1):
+					if not out.has(Vector2i(cx, cz)):
+						out[Vector2i(cx, cz)] = []
+					(out[Vector2i(cx, cz)] as Array).append(f)
+	return out
+
+
+## Flowering shrubs and twig bushes are driven through like any bush; only the trees of autumn are solid.
+func test_shrubs_are_not_posts() -> void:
+	for id: String in ["coast", "canyon"]:
+		var s := _real(id)
+		var at := {}
+		for box: Array in s.collision_boxes():
+			var origin: Vector3 = (box[0] as Transform3D).origin
+			at[Vector2(origin.x, origin.z)] = true
+		var solid := 0
+		for item: Scatter.Item in s.scatter.items[Scatter.Kind.RUST]:
+			solid += int(at.has(Vector2(item.at.x, item.at.z)))
+		check(s.scatter.count(Scatter.Kind.RUST) > 0 and solid == 0, "%s: %d shrubs have a box" % [id, solid])
+
+
+## A car running three metres wide on the coast meets nothing solid: only the barriers of the bends and the
+## trunks stand closer, and no wall, post, board or gantry leg.
+func test_coast_leaves_room_to_run_wide() -> void:
+	var s := _real("coast")
+	var closest := INF
+	var where := Vector3.ZERO
+	for box: Array in s.props.boxes:
+		var xf: Transform3D = box[0]
+		var half: Vector3 = (box[1] as Vector3) * 0.5
+		# The bends' tyres and hay are meant to be met.
+		if s.props.items.any(func(item: Props.Item) -> bool:
+				return item.kind in [&"tyres", &"hay"] and item.xf.origin.distance_to(xf.origin) < 9.0):
+			continue
+		for u: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+			for v: float in [-1.0, 1.0]:
+				var edge := _edge(s.track, xf * Vector3(half.x * v, 0.0, half.z * u))
+				if edge < closest:
+					closest = edge
+					where = xf.origin
+	note("closest wall or post %.2f m from the road edge" % closest)
+	check(closest > 2.6, "a box %.2f m from the edge at %s" % [closest, where])
+
+
+## The dunes by the gravel run are there under snow too, stay off the road and hide no trees.
+func test_dunes() -> void:
+	for winter: bool in [false, true]:
+		var mesh := TrackMesh.new()
+		mesh.look = &"coast"
+		var t := Track.build(load("res://data/tracks/coast.tres"), winter)
+		mesh.setup(t)
+		check(mesh.dunes.size() > 10, "winter %s: %d dunes" % [winter, mesh.dunes.size()])
+		var on_road := 0.0
+		for i in t.count:
+			for d: float in [-1.0, 0.0, 1.0]:
+				var p := t.pos[i] + t.right[i] * d * (t.half_width[i] + 3.0)
+				on_road = maxf(on_road, mesh.dune_at(p.x, p.z))
+		check(on_road < 0.02, "winter %s: %.2f m of sand within 3 m of the road" % [winter, on_road])
+	var s := _real("coast")
+	var buried := 0
+	for kind: int in Scatter.TREES:
+		for item: Scatter.Item in s.scatter.items[kind]:
+			buried += int(s.terrain.dune_at(item.at.x, item.at.z) > 0.25)
+	check(buried == 0, "%d trees and shrubs on the dunes" % buried)
+
+
+func test_real_tracks_are_clear() -> void:
+	for id: String in ["coast", "canyon"]:
+		_clear_road(_real(id))
 
 
 func test_shadow_bake() -> void:
@@ -273,7 +403,7 @@ func _hills_face_inwards(s: TrackScenery) -> void:
 
 
 func test_zz_free_the_worlds() -> void:
-	for key: Array in _built:
+	for key: Variant in _built:
 		(_built[key] as Node).free()
 	_built.clear()
 	check(_built.is_empty(), "freed")
