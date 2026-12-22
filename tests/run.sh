@@ -1,9 +1,11 @@
 #!/bin/sh
-# Runs all test files at the same time, one Godot process each. Usage: tests/run.sh [name part ...]
+# Runs the test files side by side, one Godot process per file and one per CPU core at a time, so the tests that
+# measure time stay honest. Usage: tests/run.sh [name part ...]
 cd "$(dirname "$0")/.." || exit 1
-GODOT="${GODOT:-godot}"
+export GODOT="${GODOT:-godot}"
 "$GODOT" --headless --xr-mode off --import >/dev/null 2>&1
 out=$(mktemp -d)
+export out
 for f in tests/test_*.gd; do
 	n=$(basename "$f" .gd)
 	if [ $# -gt 0 ]; then
@@ -11,11 +13,13 @@ for f in tests/test_*.gd; do
 		for p in "$@"; do case "$n" in *"$p"*) hit=1 ;; esac; done
 		[ $hit = 1 ] || continue
 	fi
-	( "$GODOT" --headless --xr-mode off --audio-driver Dummy --fixed-fps 120 -s res://tests/run_tests.gd -- "$n.gd" >"$out/$n.log" 2>&1; echo $? >"$out/$n.code" ) &
-done
-wait
+	echo "$n"
+done | xargs -P "$(nproc)" -I NAME sh -c '
+	"$GODOT" --headless --xr-mode off --audio-driver Dummy --fixed-fps 120 -s res://tests/run_tests.gd -- NAME.gd >"$out/NAME.log" 2>&1
+	echo $? >"$out/NAME.code"'
 bad=0
 for c in "$out"/*.code; do
+	[ -f "$c" ] || { echo "FAIL  no test file matches: $*"; bad=1; break; }
 	n=$(basename "$c" .code)
 	grep -vE '^(Godot Engine|OpenXR|$)' "$out/$n.log"
 	grep -qE 'SCRIPT ERROR|Parse Error' "$out/$n.log" && { echo "FAIL  $n printed script errors"; bad=1; }
