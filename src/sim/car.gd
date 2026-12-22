@@ -240,6 +240,9 @@ func _clutch(dt: float) -> void:
 		var road := absf(speed) / spec.wheel_radius * absf(spec.ratio(gear)) * RPM
 		if _shift_clock > 0.0 and gear != _shift_goal or input.quick_handbrake or input.handbrake > 0.3:
 			engagement = move_toward(engagement, 0.0, dt * 16.0)
+		elif rpm < spec.idle_rpm * 1.2 and input.brake > 0.1 and input.throttle < 0.1:
+			# Locked wheels at speed would drag the engine down with them. Open at once, stay open until the brake is off.
+			engagement = 0.0
 		elif road > spec.idle_rpm * 1.9:
 			engagement = move_toward(engagement, 1.0, dt * 8.0)
 		else:
