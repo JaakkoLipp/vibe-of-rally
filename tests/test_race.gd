@@ -217,6 +217,26 @@ func test_rescue() -> void:
 	await _clear()
 
 
+## A car put back well behind its furthest point and slow to climb away from there is moving, not stuck.
+func test_slow_car_is_not_rescued_for_ever() -> void:
+	_build(false, 1, 4)
+	await _start()
+	var car := cars[0]
+	await _run_until(func() -> bool: return race.timers[0].progress > 120.0, 30.0)
+	race._good[0] = track.locate(car.global_position).x - 80.0
+	race.rescue(0)
+	var crawl := func(speed: float, seconds: float) -> void:
+		for k in int(seconds / TICK):
+			var along := track.dir[int(track.locate(car.global_position).z)]
+			car.linear_velocity = Vector3(along.x * speed, car.linear_velocity.y, along.z * speed)
+			await tree.physics_frame
+	await crawl.call(2.0, 18.0)
+	check(race.rescues[0] == 1, "crawling along for 18 s: %d rescues" % race.rescues[0])
+	await crawl.call(0.0, 8.0)
+	check(race.rescues[0] == 2, "standing still for 8 s: %d rescues" % race.rescues[0])
+	await _clear()
+
+
 func test_player_parked_backwards_and_gone() -> void:
 	# A player who never leaves the grid: the others drive round and finish, the race stays open.
 	_build(false, 3, 2, 0)

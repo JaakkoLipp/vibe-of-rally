@@ -54,6 +54,9 @@ var _hint: PackedInt32Array = []
 var _good: PackedFloat32Array = []
 var _flipped: PackedFloat32Array = []
 var _stall: PackedFloat32Array = []
+## Metres each car has gone along the road, back again counting down, and the most of that at the last sign of life.
+## Not the timer's progress: that is the furthest ever, which a rescued car first has to win back.
+var _along: PackedFloat32Array = []
 var _stall_at: PackedFloat32Array = []
 var _active: Array[Car] = []
 var _over := false
@@ -93,6 +96,8 @@ func setup(t: Track, race_cars: Array[Car], race_drivers: Array[AiDriver], lap_c
 	_s.resize(n)
 	_astray.resize(n)
 	_astray.fill(0.0)
+	_along.resize(n)
+	_along.fill(0.0)
 	_stall_at.resize(n)
 	_stall_at.fill(-INF)
 	timers.clear()
@@ -228,8 +233,8 @@ func _follow(i: int, dt: float) -> void:
 	var stranded := _flipped[i] > FLIPPED_TIME or off.y < -8.0 or far > FAR
 	if drivers[i] != null:
 		_stall[i] += dt
-		if _stall_at[i] == -INF or timer.progress > _stall_at[i] + 3.0 or timer.finished:
-			_stall_at[i] = timer.progress
+		if _stall_at[i] == -INF or _along[i] > _stall_at[i] + 3.0 or timer.finished:
+			_stall_at[i] = _along[i]
 			_stall[i] = 0.0
 		stranded = stranded or _stall[i] > STALLED_TIME
 	if car.global_position.y < track.sea - WADE:
@@ -250,6 +255,7 @@ func _advance(i: int, at: Vector3, dt: float) -> bool:
 	if gain > _astray[i] * 1.1 + 8.0:
 		timers[i].update(_s[i], dt)
 		return false
+	_along[i] += gain
 	# In short steps, because the timer takes a long one for a jump.
 	while gain > 10.0:
 		gain -= 10.0
@@ -296,7 +302,7 @@ func rescue(i: int) -> void:
 	timers[i].update(s, 0.0)
 	_flipped[i] = 0.0
 	_stall[i] = 0.0
-	_stall_at[i] = timers[i].progress
+	_stall_at[i] = _along[i]
 	rescues[i] += 1
 	if drivers[i] != null:
 		drivers[i].reset()

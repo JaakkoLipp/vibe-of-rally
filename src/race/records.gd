@@ -8,9 +8,12 @@ enum Medal { NONE, BRONZE, SILVER, GOLD }
 ## Lap times outside this are not real.
 const MIN_LAP := 20.0
 const MAX_LAP := 3600.0
-## Medal times as a share of the lap the racing line predicts: gold, silver, bronze.
-## The best AI laps about 6 % over the prediction, the easy one 13 %.
-const MEDAL_PACE: Array[float] = [1.07, 1.13, 1.24]
+## Medal times as a share of the lap the racing line predicts: gold, silver, bronze. Gold is about the best AI
+## lap, silver a medium one, bronze some 8 % off an easy one.
+const MEDAL_PACE: Array[float] = [1.05, 1.085, 1.22]
+## The prediction flatters four driven wheels and sells front drive short, by about this much on every track
+## and in both seasons. Added to the shares, by CarSpec.Drive.
+const MEDAL_DRIVE: Array[float] = [0.0, -0.018, 0.024]
 const MAX_FILE := 65536
 
 ## Tests point this elsewhere. Setting it reads the file again.
@@ -59,8 +62,9 @@ static func submit_place(track: StringName, winter: bool, level: int, place: int
 ## [gold, silver, bronze] in seconds, to a tenth.
 static func medal_times(line: RacingLine) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
+	var drive := maxi(RacingLine.DRIVEN_SHARE.find(line._driven), 0)
 	for pace in MEDAL_PACE:
-		out.append(snappedf(line.lap_time * pace, 0.1))
+		out.append(snappedf(line.lap_time * (pace + MEDAL_DRIVE[drive]), 0.1))
 	return out
 
 

@@ -119,10 +119,11 @@ func test_medal_times_from_the_line() -> void:
 				sum += 2.0 * gap / (line.speed[i] + line.speed[(i + 1) % track.count])
 			near(line.lap_time, sum, sum * 0.02, "%s: predicted lap is the sum of the segments" % car)
 			var t := Records.medal_times(line)
+			var drive: float = {"coupe": 0.0, "hatch": -0.018, "turbo": 0.024}[car]
 			check(t.size() == 3 and t[0] < t[1] and t[1] < t[2], "%s ordered" % car)
-			near(t[0] / line.lap_time, 1.07, 0.002, "gold")
-			near(t[1] / line.lap_time, 1.13, 0.002, "silver")
-			near(t[2] / line.lap_time, 1.24, 0.002, "bronze")
+			near(t[0] / line.lap_time - drive, 1.05, 0.002, "gold")
+			near(t[1] / line.lap_time - drive, 1.085, 0.002, "silver")
+			near(t[2] / line.lap_time - drive, 1.22, 0.002, "bronze")
 			near(t[0] * 10.0, roundf(t[0] * 10.0), 0.001, "tenths")
 			note("%s %s: predicted %.2f, gold %.1f, silver %.1f, bronze %.1f"
 					% ["winter" if winter else "summer", car, line.lap_time, t[0], t[1], t[2]])
