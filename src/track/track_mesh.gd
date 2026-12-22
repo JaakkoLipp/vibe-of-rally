@@ -627,20 +627,20 @@ func _verge(i: int, side: int) -> void:
 		var sample: Array[int] = [i, i, j, j]
 		var col: Array[int] = [k, k + 1, k + 1, k]
 		var uv: Array[Vector2] = []
-		# The coast's grass starts along one wavy line, not in square bites.
-		var meadow := k == 3 or (k == 2 and (coast or _rng.randf() < 0.45))
+		# The meadow starts along one wavy line.
+		var meadow := k >= 2
 		var dirt: StringName = &"gravel" if track.surface[i] != Track.TARMAC and k == 0 else &"verge"
 		for v in 4:
 			var d := (track.half_width[sample[v]] + out[col[v]]) * side
 			var rough := up[col[v]]
 			if track.winter and col[v] == 2:
 				rough += _patch.get_noise_2d(sample[v] * 7.0, side * 40.0) * 0.12
-			if coast and not track.winter and col[v] == 2:
+			if not track.winter and col[v] == 2:
 				d += _patch.get_noise_2d(sample[v] * 9.0, side * 31.0) * 0.9 * side
 			p.append(_road_point(sample[v], d, rough))
 			if meadow and not track.winter:
 				var row := land_row(p[v].x, p[v].z, p[v].y, 1.0)
-				if coast and (row == &"grass" or row == &"grass_dry"):
+				if row == &"grass" or row == &"grass_dry":
 					uv.append(_meadow_uv(p[v], 0.0))
 				else:
 					uv.append(_uv(row, land_shade(p[v].x, p[v].z)))
@@ -655,7 +655,7 @@ func _verge(i: int, side: int) -> void:
 		# The two meadow grasses are neighbouring rows, so those may blend.
 		var low := _uv(&"grass", 0.0).y
 		var high := _uv(&"grass_dry", 0.0).y
-		var blends := coast and uv.all(func(at: Vector2) -> bool: return at.y >= low - 0.001 and at.y <= high + 0.001)
+		var blends := uv.all(func(at: Vector2) -> bool: return at.y >= low - 0.001 and at.y <= high + 0.001)
 		for v: int in [1, 2, 3]:
 			if not blends:
 				uv[v].y = uv[0].y

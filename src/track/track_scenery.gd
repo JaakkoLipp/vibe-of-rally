@@ -143,6 +143,14 @@ func _make_body() -> void:
 		node.shape = shapes[key]
 		node.transform = box[0]
 		body.add_child(node)
+	# The canyon's rocks, shaped as they are drawn.
+	for hull: Array in props.hulls:
+		var shape := ConvexPolygonShape3D.new()
+		shape.points = hull[1]
+		var node := CollisionShape3D.new()
+		node.shape = shape
+		node.transform = hull[0]
+		body.add_child(node)
 	add_child(body)
 
 

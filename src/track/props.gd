@@ -11,6 +11,27 @@ const GANTRY_S := 3.0
 ## Height and radius (both per unit of radius) of the rock shapes, for their shadows. [profile, height]
 const MESA_SHAPES := [1.3, 2.4]
 const MESA_RADII := [4.0, 6.0, 9.0, 12.0]
+## Canyon rocks keep this far from the road edge, so a car running wide passes them.
+const ROCK_CLEAR := 3.8
+## How far past the road edge the arch's legs and the trestle's posts stand.
+const ARCH_OUT := 7.0
+const TRESTLE_OUT := 4.6
+## Stretches with a canyon wall, as [from, to, side] in parts of the lap.
+const WALL_RUNS: Array = [[0.06, 0.13, 1.0], [0.22, 0.34, -1.0], [0.24, 0.33, 1.0], [0.39, 0.445, 1.0],
+		[0.40, 0.45, -1.0], [0.59, 0.70, -1.0], [0.61, 0.68, 1.0], [0.70, 0.745, -1.0], [0.79, 0.87, 1.0],
+		[0.90, 0.96, -1.0]]
+const WALL_PITCH := 6.5
+## From the road edge to the foot of the wall's face.
+const WALL_GAP := 9.0
+## [metres back from the face, part of the height], and the colour of the band above each point.
+const WALL_PROFILE: Array = [Vector2(-1.8, 0.0), Vector2(0.0, 0.16), Vector2(0.25, 0.46), Vector2(0.0, 0.49),
+		Vector2(1.0, 0.52), Vector2(1.15, 0.77), Vector2(0.9, 0.81), Vector2(2.1, 0.83), Vector2(2.3, 1.0),
+		Vector2(6.5, 0.98), Vector2(10.0, 0.0)]
+const WALL_BANDS: Array = [&"rock_a", &"rock_b", &"rock_c", &"rock_a", &"rock_b", &"rock_top", &"rock_c",
+		&"rock_b", &"rock_top", &"rock_a"]
+const WALL_SHADES: Array = [0.45, 0.66, 0.7, 0.4, 0.62, 0.5, 0.6, 0.55, 0.65, 0.35]
+## Height up to which a rock needs collision.
+const HULL_HEIGHT := 3.5
 
 
 class Item:
@@ -22,6 +43,8 @@ class Item:
 var items: Array[Item] = []
 ## Collision boxes as [Transform3D at the centre, size].
 var boxes: Array = []
+## Convex collision shapes of the canyon's rocks as [Transform3D, points].
+var hulls: Array = []
 ## Cast shadows as [Transform3D at the base, size, lift].
 var shadows: Array = []
 ## Ground footprints (x, z, radius) that trees stay out of.
@@ -39,6 +62,7 @@ var _sectors := {}
 var _light_meshes := {}
 var _gantry := Transform3D.IDENTITY
 var _harbour_z := INF
+var _crest_notes: Array[Dictionary] = []
 
 
 # --- Planning ------------------------------------------------------------------------------------------
@@ -106,7 +130,7 @@ func _plan_start() -> void:
 	var w := _half(GANTRY_S)
 	_gantry = _at(GANTRY_S, 0.0)
 	# Legs a car running wide at the start does not catch.
-	var reach := w + (3.0 if look == &"coast" else 1.6)
+	var reach := w + 3.0
 	_add(&"gantry", _gantry, {span = reach})
 	for side: float in [-1.0, 1.0]:
 		var leg := _at(GANTRY_S, side * reach)
@@ -331,7 +355,8 @@ func _plan_boards() -> void:
 		var side := 1.0 if made % 2 == 0 else -1.0
 		# Turned boards reach a metre towards the road; on the coast they stand that much further back.
 		var xf := _at(s, side * (_half(s) + (4.9 if look == &"coast" else 4.2)))
-		if straight and _free(xf.origin, 1.8) and (look == &"autumn" or _unclaimed(xf.origin, 2.0)):
+		if straight and _free(xf.origin, 1.8) and (look == &"autumn" or _unclaimed(xf.origin, 2.0)) \
+				and not (look == &"canyon" and _in_landing(s)):
 			# Turned half way towards the road so it reads on approach.
 			xf.basis = xf.basis.rotated(Vector3.UP, -side * 0.55)
 			_add(&"board", xf, {words = names[made % names.size()],
@@ -482,8 +507,8 @@ func _make_tyres(mb: MeshBuilder, data: Dictionary) -> void:
 		mb.paint(&"tyre_stack", 0.35 + k * 0.2)
 		if top:
 			mb.paint(&"line_white" if index % 2 == 0 else &"curb_red", 0.65)
-		mb.rod(Vector3(0.0, k * 0.29, 0.0), Vector3(0.0, k * 0.29 + 0.25, 0.0), 0.47, 0.47, 8, false, true)
-	mb.paint(&"black", 0.2).rod(Vector3(0.0, 0.83, 0.0), Vector3(0.0, 0.835, 0.0), 0.22, 0.22, 8, false, true)
+		mb.rod(Vector3(0.0, k * 0.29, 0.0), Vector3(0.0, k * 0.29 + 0.25, 0.0), 0.47, 0.47, 7, false, top)
+	mb.paint(&"black", 0.2).rod(Vector3(0.0, 0.83, 0.0), Vector3(0.0, 0.835, 0.0), 0.22, 0.22, 6, false, true)
 
 
 func _make_hay(mb: MeshBuilder, data: Dictionary) -> void:
@@ -909,6 +934,8 @@ func _plan_camp(xf: Transform3D, side: float) -> void:
 	var wagon := Transform3D(frame.basis.rotated(Vector3.UP, 0.35), stand.call(-0.5, -7.0))
 	_add(&"wagon", wagon)
 	_solid(wagon, Vector3(2.2, 2.6, 4.0))
+	_solid(wagon * Transform3D(Basis.IDENTITY, Vector3(2.0, 0.0, 1.0)), Vector3(1.25, 0.9, 0.66), false)
+	_solid(wagon * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -2.75)), Vector3(0.2, 0.9, 1.5), false)
 	_add_person(Transform3D(frame.basis, stand.call(-2.6, 1.2)), -side)
 	_add_person(Transform3D(frame.basis, stand.call(-0.4, 1.5)), side)
 	_clear(xf.origin, 10.0)
@@ -924,7 +951,7 @@ func _plan_bridge(s: float) -> void:
 	var deck := top - xf.origin.y + 6.6
 	_add(&"bridge", xf, {half = w, deck = deck, bright = true})
 	for side: float in [-1.0, 1.0]:
-		var leg := _at(s, side * (w + 3.0))
+		var leg := _at(s, side * (w + TRESTLE_OUT))
 		_solid(leg, Vector3(0.7, deck, 2.8), false)
 		var end := _at(s, side * (w + 9.5))
 		_add_rock(end.origin, 3.6, deck + end.origin.direction_to(xf.origin).y * 9.5 + 0.2, false, 7 + int(side))
@@ -943,30 +970,24 @@ func _plan_arch(s: float) -> void:
 	var lift := top - xf.origin.y + 6.8
 	_add(&"arch", xf, {half = w, lift = lift, bright = true})
 	for side: float in [-1.0, 1.0]:
-		var foot := _at(s, side * (w + 5.2))
-		_solid(foot, Vector3(4.6, lift + 2.0, 4.4), false)
+		var foot := _at(s, side * (w + ARCH_OUT))
 		shadows.append([foot, Vector3(4.6, lift + 2.0, 4.0), 0.0])
 		_clear(foot.origin, 7.0)
-	shadows.append([xf, Vector3((w + 3.0) * 2.0, 2.4, 3.2), lift])
+	shadows.append([xf, Vector3((w + ARCH_OUT - 2.2) * 2.0, 2.4, 3.2), lift])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 55
+	var pillars := _arch_pillars(lift, rng)
+	for k in 2:
+		hulls.append([xf * Transform3D(Basis.IDENTITY, Vector3((k * 2.0 - 1.0) * (w + ARCH_OUT), 0.0, 0.0)),
+				_low_points(pillars[k])])
 	_clear(xf.origin, 8.0)
 
 
 ## Rock walls along parts of the road, then mesas and towers over the open land.
 func _plan_mesas() -> void:
-	var k := 0
-	for run: Array in [[0.07, 0.13, 1.0], [0.23, 0.33, -1.0], [0.25, 0.31, 1.0], [0.4, 0.5, 1.0], [0.6, 0.69, -1.0],
-			[0.62, 0.66, 1.0], [0.79, 0.86, 1.0], [0.91, 0.96, -1.0]]:
-		var s: float = run[0] * _track.length
-		while s < run[1] * _track.length:
-			var radius: float = MESA_RADII[k % 2]
-			var side: float = run[2]
-			var p := _at(s, side * (_half(s) + radius * 1.3 + _rng.randf_range(5.5, 9.0))).origin
-			if _ground.edge_distance(p.x, p.z) > radius * 1.3 + 4.5 and _unclaimed(p, radius * 0.7):
-				_add_rock(p, radius, radius * MESA_SHAPES[0 if k % 3 != 2 else 1] * _rng.randf_range(0.9, 1.25), k % 5 == 4, k)
-				k += 1
-				s += radius * 1.7
-			else:
-				s += 4.0
+	_plan_crests()
+	for run: Array in WALL_RUNS:
+		_plan_wall(run[0] * _track.length, run[1] * _track.length, run[2])
 	var made := 0
 	var tries := 0
 	while made < 85 and tries < 900:
@@ -985,16 +1006,39 @@ func _plan_mesas() -> void:
 
 
 func _add_rock(p: Vector3, radius: float, height: float, tower: bool, id: int) -> void:
+	var turn := Basis(Vector3.UP, _rng.randf() * TAU)
+	# Rocks off the road are seen from afar: fewer sides and ledges, and fallen blocks only close by.
+	var away := _road_distance(p) - radius
+	var data := {radius = radius, height = height, tower = tower, seed = id, bright = true, dropped = [],
+			plain = away > 35.0, blocks = away < 22.0}
+	var columns := _rock_columns(data)
+	var low: Array[PackedVector3Array] = []
+	for column: Array in columns:
+		low.append((column[0] as Transform3D) * _low_points(column[1]))
+	# Never a trap beside the road: a rock that reaches too close moves away, its shape stays whole.
+	for attempt in 8:
+		var short := ROCK_CLEAR - _nearest_edge(p, turn, low[0])
+		if short <= 0.0:
+			break
+		if attempt == 7:
+			return
+		var nearest := _nearest_road(p)
+		p += Vector3(p.x - nearest.x, 0.0, p.z - nearest.z).normalized() * (short + 0.3)
+	p.y = _ground.terrain_y(p.x, p.z)
 	for k: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
 		p.y = minf(p.y, _ground.terrain_y(p.x + k.x * radius, p.z + k.y * radius))
-	var turn := Basis(Vector3.UP, _rng.randf() * TAU)
-	var edge := _ground.edge_distance(p.x, p.z)
-	_add(&"rock", Transform3D(turn, p), {radius = radius, height = height, tower = tower, seed = id,
-			bright = true, far = edge > 70.0})
-	if edge < 45.0 + radius:
-		# Never wider than the gap to the road, whichever way the box is turned.
-		var wide := minf(radius * 1.6, (edge - 0.6) * 1.35)
-		boxes.append([Transform3D(turn, p + Vector3(0.0, height * 0.5, 0.0)), Vector3(wide, height, wide)])
+	var xf := Transform3D(turn, p)
+	# Only the really distant ones share the mesh that is never culled.
+	data.far = _road_distance(p) > 90.0
+	# The furthest lose the faces that no part of the road looks at.
+	data.unseen = away > 70.0
+	for k in columns.size():
+		# A fallen block too near the road is left out altogether.
+		if k > 0 and _nearest_edge(p, turn, low[k]) < ROCK_CLEAR:
+			data.dropped.append(k)
+		else:
+			hulls.append([xf, low[k]])
+	_add(&"rock", xf, data)
 	_clear(p, radius * 1.15)
 	# Shadow shapes in a few sizes only, so each is worked out once.
 	var steep := height / radius
@@ -1007,11 +1051,213 @@ func _add_rock(p: Vector3, radius: float, height: float, tower: bool, id: int) -
 			Vector2(shape, 0.45 if shape > 4.0 else 0.72)]), p, size])
 
 
+func _nearest_road(p: Vector3) -> Vector3:
+	var nearest := _track.pos[0]
+	for q in _track.pos:
+		if Vector2(q.x - p.x, q.z - p.z).length_squared() < Vector2(nearest.x - p.x, nearest.z - p.z).length_squared():
+			nearest = q
+	return nearest
+
+
+## Flat distance to the road, however far (TrackMesh.edge_distance gives up after a few metres).
+func _road_distance(p: Vector3) -> float:
+	var q := _nearest_road(p)
+	return Vector2(q.x - p.x, q.z - p.z).length()
+
+
+## Distance from the road edge to the closest of a rock's corners or the points between them.
+func _nearest_edge(p: Vector3, turn: Basis, points: PackedVector3Array) -> float:
+	var out := INF
+	var centre := Vector3.ZERO
+	for q in points:
+		centre += q / points.size()
+	for q in points:
+		for f: float in [1.0, 0.7]:
+			var at := p + turn * centre.lerp(q, f)
+			out = minf(out, _ground.edge_distance(at.x, at.z))
+	return out
+
+
+## Canyon walls beside the road, broken wherever something else stands or a bend needs its view.
+func _plan_wall(from: float, to: float, side: float) -> void:
+	var nodes := []
+	var s := from
+	while s <= to:
+		var node := _wall_node(s, side)
+		if node.is_empty():
+			_add_wall(nodes, side)
+			nodes.clear()
+		else:
+			nodes.append(node)
+		s += WALL_PITCH
+	_add_wall(nodes, side)
+
+
+## The wall's cross section s metres along, as world points from the foot by the road, up and down the back.
+## Empty where no wall may stand.
+func _wall_node(s: float, side: float) -> Array:
+	var i := int(fposmod(s, _track.length) / _track.step) % _track.count
+	# The inside of a bend stays open.
+	if _track.curvature[i] * side < -1.0 / 75.0:
+		return []
+	var gap := WALL_GAP + sin(s * 0.11) * 1.1 + _rng.randf_range(-0.7, 0.9)
+	var out := _half(s) + gap
+	var face := _at(s, side * out).origin
+	for d: float in [-1.6, 0.0, 6.0, 11.0]:
+		if _ground.edge_distance(_at(s, side * (out + d)).origin.x, _at(s, side * (out + d)).origin.z) < 5.0:
+			return []
+	if not _unclaimed(_at(s, side * (out + 3.0)).origin, 2.0):
+		return []
+	var high := 12.0 + sin(s * 0.047 + side) * 4.0 + _rng.randf_range(-1.2, 1.5)
+	var points := []
+	for p: Vector2 in WALL_PROFILE:
+		var at := _at(s, side * (out + p.x + _rng.randf_range(-0.25, 0.25))).origin
+		points.append(Vector3(at.x, p.y, at.z))
+	return [points, high, face.y, _at(s, 0.0).basis.x * side]
+
+
+## Separate flat-topped blocks, stepping in height and depth, so the wall reads as buttresses of layered rock.
+func _add_wall(nodes: Array, side: float) -> void:
+	if nodes.size() < 3:
+		return
+	var high := 0.0
+	var count := nodes.size() - 1
+	for k in count:
+		# Two blocks to a height, lower at both ends so a wall steps up out of the ground.
+		if k % 2 == 0:
+			high = nodes[k][1]
+		var ends := mini(k, count - 1 - k)
+		var tall: float = high * [0.45, 0.78, 1.0][mini(ends, 2)]
+		var push := 0.0 if k % 2 == 0 else 1.1
+		var base: float = (nodes[k][2] + nodes[k + 1][2]) * 0.5
+		var columns: Array[PackedVector3Array] = []
+		for n: int in [k, k + 1]:
+			var column := PackedVector3Array()
+			for j in WALL_PROFILE.size():
+				var p: Vector3 = nodes[n][0][j] + (nodes[n][3] as Vector3) * push
+				var last := j == 0 or j == WALL_PROFILE.size() - 1
+				# The first and last points are dug in wherever the land lies.
+				p.y = _ground.terrain_y(p.x, p.z) - 0.6 if last else base + p.y * tall
+				column.append(p)
+			columns.append(column)
+		# Walked with the road on the right, which is the side the faces must look to.
+		if side > 0.0:
+			columns.reverse()
+		var a := columns[0]
+		var b := columns[1]
+		var along := Vector3(b[1].x - a[1].x, 0.0, b[1].z - a[1].z)
+		var lap := along.normalized() * 0.25
+		for j in a.size():
+			a[j] -= lap
+			b[j] += lap
+		var mid := (a[1] + b[1]) * 0.5
+		_add(&"cliff", Transform3D(Basis.IDENTITY, Vector3(mid.x, 0.0, mid.z)), {a = a, b = b, index = k,
+				bright = true})
+		var points := PackedVector3Array()
+		for column: PackedVector3Array in [a, b]:
+			for j: int in [0, 1, 3, WALL_PROFILE.size() - 2, WALL_PROFILE.size() - 1]:
+				points.append(column[j])
+		hulls.append([Transform3D.IDENTITY, points])
+		var back := (a[WALL_PROFILE.size() - 3] + b[WALL_PROFILE.size() - 3]) * 0.5
+		var centre := (mid + back) * 0.5
+		shadows.append([Transform3D(Basis.looking_at(along.normalized()), Vector3(centre.x, base, centre.z)),
+				Vector3(5.0, tall, along.length() + 0.5), 0.0])
+		_clear(centre, 5.0)
+
+
+func _make_cliff(mb: MeshBuilder, data: Dictionary) -> void:
+	mb.xf = Transform3D.IDENTITY
+	var a: PackedVector3Array = data.a
+	var b: PackedVector3Array = data.b
+	var light := 0.07 if int(data.index) % 2 == 0 else -0.05
+	for j in a.size() - 1:
+		mb.paint(WALL_BANDS[j], WALL_SHADES[j] + light).quad(a[j], b[j], b[j + 1], a[j + 1])
+	mb.paint(&"rock_b", 0.45 + light)
+	var along := b[1] - a[1]
+	_cap(mb, a, -along)
+	_cap(mb, b, along)
+
+
+## The co-driver's crest notes, worked out once.
+func _crests() -> Array[Dictionary]:
+	if _crest_notes.is_empty():
+		for note in PaceNotes.build(_track).notes:
+			if note.kind == PaceNotes.Kind.CREST:
+				_crest_notes.append(note)
+	return _crest_notes
+
+
+## The end of a wall block, wound to look the given way.
+func _cap(mb: MeshBuilder, column: PackedVector3Array, out: Vector3) -> void:
+	var area := Vector3.ZERO
+	for k in range(1, column.size() - 1):
+		area += (column[k] - column[0]).cross(column[k + 1] - column[0])
+	var points := column.duplicate()
+	if area.dot(out) < 0.0:
+		points.reverse()
+	mb.polygon(points)
+
+
+## True where a car is still coming down from a jump.
+func _in_landing(s: float) -> bool:
+	for note in _crests():
+		if s > float(note.end) - 20.0 and s < float(note.end) + 45.0:
+			return true
+	return false
+
+
+## A marker at each side of the lip of every jump, standing against the sky well before the road drops.
+func _plan_crests() -> void:
+	for note in _crests():
+		var lip: float = note.s
+		var s: float = note.s
+		while s < float(note.end) + 16.0:
+			if _at(s, 0.0).origin.y > _at(lip, 0.0).origin.y:
+				lip = s
+			s += 2.0
+		for side: float in [-1.0, 1.0]:
+			var xf := _at(lip, side * (_half(lip) + 5.8))
+			_add(&"crest", xf, {bright = true})
+			_solid(xf, Vector3(0.3, 4.6, 0.3))
+			_clear(xf.origin, 4.0)
+		# No trunk may take root beside the landing.
+		var down: float = note.end - 15.0
+		while down < float(note.end) + 45.0:
+			for side: float in [-1.0, 1.0]:
+				_clear(_at(down, side * (_half(down) + 3.0)).origin, 3.0)
+			down += 4.0
+
+
+## A tall timber with a pale board and two arrows pointing up.
+func _make_crest(mb: MeshBuilder, _data: Dictionary) -> void:
+	mb.paint(&"trunk", 0.35).box(Vector3(0.26, 4.8, 0.26), Vector3(0.0, 2.2, 0.0))
+	mb.paint(&"banner_sand", 0.95).box(Vector3(1.7, 1.9, 0.14), Vector3(0.0, 4.7, 0.0))
+	mb.glow = 0.35
+	mb.paint(&"banner_navy", 0.2)
+	for y: float in [4.15, 4.95]:
+		for x: float in [-1.0, 1.0]:
+			# Both faces of each half of the arrow.
+			var a := Vector3(x * 0.65, y, 0.08)
+			var b := Vector3(0.0, y + 0.5, 0.08)
+			var c := Vector3(0.0, y + 0.18, 0.08)
+			var d := Vector3(x * 0.65, y - 0.32, 0.08)
+			if x > 0.0:
+				mb.quad(d, a, b, c)
+			else:
+				mb.quad(c, b, a, d)
+	mb.glow = 0.0
+
+
 # --- Rock and coast shapes ---------------------------------------------------------------------------
 
 ## A column of layered rock: [height, radius] steps (both as parts of the whole) with a colour band each.
 func _rock_stack(mb: MeshBuilder, radius: float, height: float, steps: Array, rows: Array, top: StringName,
 		sides: int, rng: RandomNumberGenerator, sink := 1.5) -> void:
+	_paint_rings(mb, _rock_rings(radius, height, steps, sides, rng, sink), rows, top)
+
+
+func _rock_rings(radius: float, height: float, steps: Array, sides: int, rng: RandomNumberGenerator,
+		sink := 1.5) -> Array[PackedVector3Array]:
 	var wide := PackedFloat32Array()
 	var turn := PackedFloat32Array()
 	for k in sides:
@@ -1027,14 +1273,22 @@ func _rock_stack(mb: MeshBuilder, radius: float, height: float, steps: Array, ro
 			var r := radius * step.y * wide[k] * rng.randf_range(0.95, 1.05)
 			ring.append(Vector3(cos(turn[k]) * r, y + (rough if j == steps.size() - 1 else 0.0), -sin(turn[k]) * r))
 		rings.append(ring)
-	for j in steps.size() - 1:
+	return rings
+
+
+func _paint_rings(mb: MeshBuilder, rings: Array[PackedVector3Array], rows: Array, top: StringName,
+		only_seen := false) -> void:
+	for j in rings.size() - 1:
 		var row: StringName = rows[j % rows.size()]
-		for k in sides:
-			var m := (k + 1) % sides
+		for k in rings[j].size():
+			var m := (k + 1) % rings[j].size()
+			if only_seen and not _road_sees(mb.xf * rings[j][k], mb.xf.basis
+					* (rings[j][m] - rings[j][k]).cross(rings[j + 1][k] - rings[j][k])):
+				continue
 			mb.paint(row, 0.62 + (0.16 if k % 2 == 0 else -0.06))
 			mb.quad(rings[j][k], rings[j][m], rings[j + 1][m], rings[j + 1][k])
 	mb.paint(top, 0.75)
-	mb.polygon(rings[steps.size() - 1])
+	mb.polygon(rings[rings.size() - 1])
 
 
 const MESA_STEPS: Array = [Vector2(0.0, 1.3), Vector2(0.17, 1.04), Vector2(0.2, 0.94), Vector2(0.5, 0.91),
@@ -1046,25 +1300,73 @@ const BUTTE_STEPS: Array = [Vector2(0.0, 1.45), Vector2(0.34, 0.98), Vector2(0.3
 const BANDS: Array = [&"rock_a", &"rock_b", &"rock_c", &"rock_b", &"rock_a", &"rock_c", &"rock_b", &"rock_a"]
 
 
-func _make_rock(mb: MeshBuilder, data: Dictionary) -> void:
+## A rock and the blocks fallen round its foot, as [offset, rings, rows]; the main column first.
+func _rock_columns(data: Dictionary) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 800 + int(data.seed)
 	var radius: float = data.radius
-	var height: float = data.height
 	var id := int(data.seed)
 	var bands := BANDS.slice(id % 3) + BANDS.slice(0, id % 3)
 	var steps := TOWER_STEPS if data.tower else (MESA_STEPS if id % 3 != 1 else BUTTE_STEPS)
-	_rock_stack(mb, radius, height, steps, bands, &"rock_top",
-			7 if radius < 5.0 else (9 if radius < 8.0 else 12), rng)
-	# Fallen blocks round the foot.
-	var at := mb.xf
-	for k in 3:
+	var plain: bool = data.get("plain", false)
+	var sides := 6 if plain else (7 if radius < 5.0 else (9 if radius < 8.0 else 12))
+	if plain:
+		# The thin ledges cannot be seen from there.
+		var coarse := [steps[0]]
+		for k in range(1, steps.size()):
+			if k == steps.size() - 1 or steps[k].x - (coarse[-1] as Vector2).x > 0.1:
+				coarse.append(steps[k])
+		steps = coarse
+	var out := [[Transform3D.IDENTITY, _rock_rings(radius, data.height, steps, sides, rng), bands]]
+	for k in 3 if data.get("blocks", false) else 0:
 		var a := rng.randf() * TAU
 		var size := radius * rng.randf_range(0.16, 0.3)
-		mb.xf = at * Transform3D(Basis(Vector3.UP, a), Vector3(cos(a) * radius * 0.98, -0.2, -sin(a) * radius * 0.98))
-		_rock_stack(mb, size, size * 1.1, [Vector2(0.0, 1.2), Vector2(0.6, 0.95), Vector2(1.0, 0.55)],
-				[&"rock_a", &"rock_b"], &"rock_top", 5, rng, 0.6)
+		var offset := Transform3D(Basis(Vector3.UP, a), Vector3(cos(a) * radius * 0.98, -0.2, -sin(a) * radius * 0.98))
+		out.append([offset, _rock_rings(size, size * 1.1, [Vector2(0.0, 1.2), Vector2(0.6, 0.95), Vector2(1.0, 0.55)],
+				5, rng, 0.6), [&"rock_a", &"rock_b"]])
+	return out
+
+
+func _make_rock(mb: MeshBuilder, data: Dictionary) -> void:
+	var at := mb.xf
+	var columns := _rock_columns(data)
+	for k in columns.size():
+		if k in data.get("dropped", []):
+			continue
+		mb.xf = at * (columns[k][0] as Transform3D)
+		_paint_rings(mb, columns[k][1], columns[k][2], &"rock_top", data.get("unseen", false))
 	mb.xf = at
+
+
+## True if a face at this point with this outward normal looks towards any part of the road.
+func _road_sees(at: Vector3, normal: Vector3) -> bool:
+	var n := normal.normalized()
+	for i in range(0, _track.count, 8):
+		if (_track.pos[i] - at).dot(n) > -6.0:
+			return true
+	return false
+
+
+## The two legs of the natural arch, from the same numbers for mesh and collision.
+func _arch_pillars(lift: float, rng: RandomNumberGenerator) -> Array:
+	var out := []
+	for side in 2:
+		out.append(_rock_rings(2.5, lift + 2.9, [Vector2(0.0, 1.5), Vector2(0.2, 1.05), Vector2(0.45, 0.9),
+				Vector2(0.62, 1.0), Vector2(1.0, 1.15)], 9, rng, 3.0))
+	return out
+
+
+## The part of a column a car can touch: every ring up to the first one well over its roof.
+func _low_points(rings: Array[PackedVector3Array]) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for ring in rings:
+		out.append_array(ring)
+		var lowest := INF
+		for p in ring:
+			lowest = minf(lowest, p.y)
+		if lowest > HULL_HEIGHT:
+			break
+	return out
 
 
 func _make_arch(mb: MeshBuilder, data: Dictionary) -> void:
@@ -1073,15 +1375,14 @@ func _make_arch(mb: MeshBuilder, data: Dictionary) -> void:
 	var half: float = data.half
 	var lift: float = data.lift
 	var at := mb.xf
-	for side: float in [-1.0, 1.0]:
-		mb.xf = at * Transform3D(Basis.IDENTITY, Vector3(side * (half + 5.2), 0.0, 0.0))
-		_rock_stack(mb, 2.5, lift + 2.9, [Vector2(0.0, 1.5), Vector2(0.2, 1.05), Vector2(0.45, 0.9),
-				Vector2(0.62, 1.0), Vector2(1.0, 1.15)], [&"rock_a", &"rock_b", &"rock_c", &"rock_b"],
-				&"rock_top", 9, rng, 3.0)
+	var pillars := _arch_pillars(lift, rng)
+	for k in 2:
+		mb.xf = at * Transform3D(Basis.IDENTITY, Vector3((k * 2.0 - 1.0) * (half + ARCH_OUT), 0.0, 0.0))
+		_paint_rings(mb, pillars[k], [&"rock_a", &"rock_b", &"rock_c", &"rock_b"], &"rock_top")
 	mb.xf = at
 	# The span, slice by slice: flat underneath at the pillars, rising over the road.
 	const SLICES := 9
-	var span := half + 4.6
+	var span := half + ARCH_OUT - 0.6
 	var slices := []
 	for i in SLICES + 1:
 		var t := float(i) / SLICES
@@ -1119,7 +1420,7 @@ func _make_bridge(mb: MeshBuilder, data: Dictionary) -> void:
 			mb.paint(&"wood", 0.3).box(Vector3(0.15, 1.1, 0.15), Vector3(x, deck + 1.0, z))
 			x += 2.4
 	for side: float in [-1.0, 1.0]:
-		var x := side * (half + 3.0)
+		var x := side * (half + TRESTLE_OUT)
 		for z: float in [-1.2, 1.2]:
 			mb.paint(&"trunk", 0.6).box(Vector3(0.45, deck + 1.0, 0.45), Vector3(x, deck * 0.5 - 0.5, z))
 		for y: float in [deck * 0.3, deck * 0.68]:

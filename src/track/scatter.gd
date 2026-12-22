@@ -122,6 +122,30 @@ class Shape:
 			tri(at + a * radii, at + b * radii, at + d * radii, row, s.call(a), s.call(b), s.call(d),
 					o.call(a), o.call(b), o.call(d))
 
+	## A few flat faces standing for a ball seen from afar: a point on top, and one below unless it lies down.
+	func lump(at: Vector3, radii: Vector3, row: StringName, shade: float, under: bool, sides := 5) -> void:
+		var rim: PackedVector3Array = []
+		for k in sides:
+			var a := TAU * k / sides + at.x
+			rim.append(at + Vector3(cos(a), -0.1, -sin(a)) * radii)
+		var top := at + Vector3(0.0, radii.y, 0.0)
+		for k in sides:
+			var a := rim[k]
+			var b := rim[(k + 1) % sides]
+			tri(a, b, top, row, shade - 0.1, shade - 0.1, shade + 0.3, 0.85, 0.85, 1.0)
+			if under:
+				tri(b, a, at - Vector3(0.0, radii.y * 0.8, 0.0), row, shade - 0.2, shade - 0.2, shade - 0.3, 0.8, 0.8, 0.7)
+
+	## Takes away the faces that look down into the ground.
+	func drop_undersides() -> void:
+		for k in range(v.size() - 3, -1, -3):
+			if n[k].y < -0.55:
+				for j in 3:
+					v.remove_at(k)
+					n.remove_at(k)
+					uv.remove_at(k)
+					c.remove_at(k)
+
 	func trunk(low: float, high: float, r0: float, r1: float, sides: int, row: StringName, shade: float) -> void:
 		for k in sides:
 			var a0 := TAU * k / sides
@@ -187,6 +211,8 @@ var _rng := RandomNumberGenerator.new()
 var _keep: Array[Vector3] = []
 var _forest := FastNoiseLite.new()
 var _species := FastNoiseLite.new()
+## Where the canyon's crests end, along the lap.
+var _jumps := PackedFloat32Array()
 
 
 func _init() -> void:
@@ -375,8 +401,8 @@ func _plant_rocks() -> void:
 					var q := p + Vector3(_rng.randf_range(-0.7, 0.7), 0.0, _rng.randf_range(-0.7, 0.7)) * k
 					var near := _ground.edge_distance(q.x, q.z)
 					if near > 2.8:
-						_add(Kind.ROCK, q.x, q.z, _rng.randf_range(0.14, 0.42) if look != &"canyon"
-								else _rng.randf_range(0.3, 0.95), near, 0.08)
+						var size := _rng.randf_range(0.14, 0.42) if look != &"canyon" else _rng.randf_range(0.3, 0.95)
+						_add(Kind.ROCK, q.x, q.z, _passable(size, q, near), near, 0.08)
 	var groups := 0
 	while groups < (150 if look == &"canyon" else 70):
 		var x := _rng.randf_range(-210.0, 210.0)
@@ -391,7 +417,24 @@ func _plant_rocks() -> void:
 			var pz := z + _rng.randf_range(-1.5, 1.5) * k
 			var near := _ground.edge_distance(px, pz)
 			if near > 4.0:
-				_add(Kind.ROCK, px, pz, big / (1.0 + k * 0.7), near, 0.2)
+				_add(Kind.ROCK, px, pz, _passable(big / (1.0 + k * 0.7), Vector3(px, 0.0, pz), near), near, 0.2)
+
+
+## Canyon rocks near the road stay under the size that gets a collision box (0.7), so none catches a car
+## running wide, and none at all gets one beside the landing of a jump.
+func _passable(size: float, at: Vector3, edge: float) -> float:
+	if look != &"canyon":
+		return size
+	if edge < 6.5:
+		if _jumps.is_empty():
+			for note: Dictionary in PaceNotes.build(_track).notes:
+				if note.kind == PaceNotes.Kind.CREST:
+					_jumps.append(float(note.end))
+		var s := _track.locate(at).x
+		for end in _jumps:
+			if s > end - 15.0 and s < end + 40.0:
+				return minf(size, 0.69)
+	return minf(size, maxf(0.69, (edge - 3.5) / 0.8))
 
 
 ## Boulders in heaps along the water line.
@@ -664,7 +707,7 @@ func _canyon_shapes() -> void:
 			s.limb(limb[0], limb[1], limb[2], limb[3], 5, &"birch", 0.5)
 		near_shapes[kind] = s
 		s = Shape.new()
-		for k in [0, 1, 3]:
+		for k in [0, 3]:
 			var limb: Array = trees[kind][k]
 			s.limb(limb[0], limb[1], limb[2], maxf(limb[3], 0.1), 3, &"birch", 0.5)
 		far_shapes[kind] = s
@@ -679,7 +722,8 @@ func _canyon_shapes() -> void:
 	near_shapes[Kind.GOLD] = s
 	s = Shape.new()
 	s.limb(Vector3(0.0, -0.2, 0.0), Vector3(0.1, 1.2, 0.0), 0.3, 0.2, 3, &"trunk", 0.5)
-	s.blob(Vector3(0.1, 2.0, 0.0), Vector3(1.6, 1.5, 1.5), &"leaf_gold", 0.5, 0, 0.25, rng)
+	s.lump(Vector3(0.0, 1.8, 0.0), Vector3(1.7, 1.0, 1.6), &"leaf_gold", 0.4, true)
+	s.lump(Vector3(0.4, 2.55, -0.1), Vector3(1.1, 0.95, 1.05), &"leaf_gold", 0.6, false)
 	far_shapes[Kind.GOLD] = s
 
 	# Dry bushes: spiky fans of twigs and a low grey-green clump.
@@ -698,17 +742,21 @@ func _canyon_shapes() -> void:
 			s.tri((foot + out * 0.3) * k, (foot + side) * k, tip * k, pair[1], shade - 0.1, shade - 0.3, shade + 0.3)
 			s.tri((foot + side) * k, (foot - side) * k, tip * k, pair[1], shade - 0.35, shade - 0.35, shade + 0.1)
 		s.blob(Vector3(0.0, 0.2, 0.0) * k, Vector3(0.55, 0.4, 0.55) * k, pair[1], 0.35, 0, 0.3, rng)
+		s.drop_undersides()
 		near_shapes[pair[0]] = s
 		s = Shape.new()
-		s.blob(Vector3(0.0, 0.3, 0.0) * k, Vector3(0.8, 0.6, 0.8) * k, pair[1], 0.55, 0, 0.3, rng)
+		s.lump(Vector3(0.0, 0.3, 0.0) * k, Vector3(0.85, 0.65, 0.85) * k, pair[1], 0.45, false)
 		if pair[0] == Kind.RUST:
-			s.blob(Vector3(0.0, 0.9, 0.0) * k, Vector3(0.5, 0.45, 0.5) * k, pair[1], 0.7, 0, 0.3, rng)
+			s.lump(Vector3(0.0, 0.85, 0.0) * k, Vector3(0.55, 0.5, 0.55) * k, pair[1], 0.6, false)
 		far_shapes[pair[0]] = s
 
 	var s2 := Shape.new()
 	s2.blob(Vector3(0.0, 0.25, 0.0), Vector3(1.0, 0.75, 0.85), &"rock", 0.55, 0, 0.34, rng, 0.4)
+	s2.drop_undersides()
 	near_shapes[Kind.ROCK] = s2
-	far_shapes[Kind.ROCK] = s2
+	var s3 := Shape.new()
+	s3.lump(Vector3(0.0, 0.25, 0.0), Vector3(1.05, 0.75, 0.9), &"rock", 0.45, false)
+	far_shapes[Kind.ROCK] = s3
 
 
 # --- Shadows and drawing -------------------------------------------------------------------------------
@@ -778,7 +826,9 @@ func build(parent: Node3D, bake: ShadowBake, material: Material) -> void:
 				buffer[at + 16] = item.tone
 				at += 20
 				# Loose pebbles are too small to matter in the distance.
-				if far_shapes.has(kind) and (kind != Kind.ROCK or item.size > 0.55):
+				# In the canyon the small bushes and stones are dropped from the distance as well.
+				if far_shapes.has(kind) and (kind != Kind.ROCK or item.size > 0.55) \
+						and (look != &"canyon" or not kind in [Kind.ROCK, Kind.BUSH_OLIVE] or item.size > 0.95):
 					if not far.has(key):
 						far[key] = Shape.new()
 						boxes[key] = box
