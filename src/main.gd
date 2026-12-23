@@ -37,8 +37,10 @@ var _record := 0.0
 ## Finishing order of the last cup race, for the points it gave.
 var _last_order: PackedStringArray = []
 var _medal_times: PackedFloat32Array = []
-## Cars still locked when the event started, less the ones already announced.
-var _locked: Array[StringName] = []
+## Cars whose opening has not been told yet: the locked ones, and any opened since that no message could show.
+var _untold: Array[StringName] = []
+## Cars locked when this event started, for the results to name all that it opened.
+var _event_locked: Array[StringName] = []
 var _board: PackedStringArray = ["", "", ""]
 var _board_clock := 0.0
 
@@ -50,6 +52,7 @@ func _ready() -> void:
 	# A car the records no longer open, after they were lost or changed by hand.
 	if not Unlocks.is_open(Settings.car_id):
 		Settings.car_id = &"coupe"
+	_untold = Unlocks.locked()
 	for node: Node in [session, sounds, music, world]:
 		add_child(node)
 	vr = session.start()
@@ -67,6 +70,8 @@ func _ready() -> void:
 	_lobby.position.y = -1000.0
 	_lobby.add_child(_lobby_camera)
 	cup = Cup.load_saved()
+	if cup != null and not Unlocks.is_open(cup.car_id):
+		cup.car_id = &"coupe"
 	_apply_settings()
 	# The menu opens in a car on the grid of the last track.
 	if Settings.mode == Settings.Mode.SCHOOL or Settings.mode == Settings.Mode.CUP:
@@ -154,9 +159,22 @@ func _connect_race() -> void:
 	world.feed.wrong_way.connect(_on_wrong_way)
 	world.feed.fastest_lap.connect(_on_fastest)
 	_medal_times = Records.medal_times(world.line)
-	# A best lap from before medals were kept counts too.
-	var best := Records.best_lap(world.track_id, world.winter, world.car_id)
-	Records.submit_medal(world.track_id, Records.medal_for(best, _medal_times))
+	_award_old_medals()
+
+
+## Best laps from before medals were kept count too, in whichever car they were driven. Only while the track
+## has no medal, since each car needs a racing line of its own to say what its times are worth.
+func _award_old_medals() -> void:
+	for id in Settings.car_ids():
+		if Records.medal(world.track_id) != Records.Medal.NONE:
+			return
+		var best := Records.best_lap(world.track_id, world.winter, id)
+		if best <= 0.0:
+			continue
+		var times := _medal_times
+		if id != world.car_id:
+			times = Records.medal_times(RacingLine.build(world.track, load("%s/%s.tres" % [Settings.CAR_DIR, id])))
+		Records.submit_medal(world.track_id, Records.medal_for(best, times))
 
 
 func _event_name() -> String:
@@ -200,7 +218,7 @@ func _start() -> void:
 		await _build()
 	# The menu may have switched the ghost on or off since the world was built.
 	world.load_ghost()
-	_locked = Unlocks.locked()
+	_event_locked = _untold.duplicate()
 	_show(Screen.DRIVE)
 	_pause(false)
 	if world.race != null:
@@ -343,12 +361,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 # --- What happens on the road ---------------------------------------------------------------------
 
 ## rank: 1 places and splits, 2 laps, 3 what happened to the car.
-func _say(title: String, body := "", seconds := 1.6, colour := GameMenu.TEXT, rank := 1) -> void:
+## False if a message that matters more kept it off the road.
+func _say(title: String, body := "", seconds := 1.6, colour := GameMenu.TEXT, rank := 1) -> bool:
 	# Going the wrong way matters more than anything else.
 	if screen != Screen.DRIVE or _wrong_way or panel.visible and rank < _rank:
-		return
+		return false
 	_rank = rank
 	panel.show_text(title, body, seconds, colour)
+	return true
 
 
 func _on_light(count: int) -> void:
@@ -361,6 +381,10 @@ func _on_light(count: int) -> void:
 		lines.append("Gold %s   Silver %s   Bronze %s" % [clock(_medal_times[0]), clock(_medal_times[1]), clock(_medal_times[2])])
 	if car.gear == 0 and not Settings.auto_gears:
 		lines.append("First gear" if car.input.auto_clutch else "Clutch down, first gear")
+	# Opened while the track was built, from a lap driven before medals were kept.
+	var news := Unlocks.news(_untold)
+	if news != "":
+		lines.append(news)
 	if lines.is_empty():
 		panel.hide_text()
 	else:
@@ -368,6 +392,8 @@ func _on_light(count: int) -> void:
 
 
 func _on_go() -> void:
+	# It stood on the road all through the lights.
+	_untold = Unlocks.locked()
 	sounds.beep(true)
 	world.scenery.set_lights(0, true)
 	_rank = 0
@@ -419,7 +445,7 @@ func _on_lap(number: int, time: float) -> void:
 	var record := Records.submit_lap(world.track_id, world.winter, world.car_id, time)
 	var medal := Records.medal_for(time, _medal_times)
 	Records.submit_medal(world.track_id, medal)
-	var unlocked := Unlocks.news(_locked)
+	var unlocked := Unlocks.news(_untold)
 	var fastest := _lap_fastest
 	var delta := _lap_delta
 	_lap_fastest = false
@@ -438,11 +464,14 @@ func _on_lap(number: int, time: float) -> void:
 		if unlocked != "":
 			news.append(unlocked)
 		var good := not news.is_empty()
+		var shown: bool
 		if number == GameWorld.LAPS - 1:
 			news.insert(0, clock(time))
-			_say("FINAL LAP", "\n".join(news), 2.2, GOOD if good else GameMenu.TEXT, 2)
+			shown = _say("FINAL LAP", "\n".join(news), 2.2, GOOD if good else GameMenu.TEXT, 2)
 		else:
-			_say(clock(time), ", ".join(news) if good else "Lap %d" % number, 2.2, GOOD if good else GameMenu.TEXT, 2)
+			shown = _say(clock(time), ", ".join(news) if good else "Lap %d" % number, 2.2, GOOD if good else GameMenu.TEXT, 2)
+		if shown:
+			_untold = Unlocks.locked()
 		return
 	var lap := world.recorder.finish(time)
 	world.recorder.start(world.race.timers[0].lap_time)
@@ -459,10 +488,10 @@ func _on_lap(number: int, time: float) -> void:
 		text += "%s needs %s" % [MEDAL_NAMES[next], clock(_medal_times[3 - next])]
 	lines.append(text.trim_suffix(". "))
 	if unlocked != "":
-		# Once: the next lap is just a lap again.
 		lines.append(unlocked)
-		_locked = Unlocks.locked()
-	_say(clock(time), "\n".join(lines), 3.0, GOOD if record or unlocked != "" else GameMenu.TEXT, 2)
+	# Told once it has been seen: the next lap is just a lap again.
+	if _say(clock(time), "\n".join(lines), 3.0, GOOD if record or unlocked != "" else GameMenu.TEXT, 2):
+		_untold = Unlocks.locked()
 	if record:
 		sounds.confirm()
 		world.ambience.cheer(0.5)
@@ -508,10 +537,10 @@ func _on_over() -> void:
 		news = "Your best finish here"
 	var title: String = "You win!" if place == 1 else "P%d" % place
 	var foot: PackedStringArray = []
-	for line: String in [news, Unlocks.news(_locked), _continue_text()]:
+	for line: String in [news, Unlocks.news(_event_locked), _continue_text()]:
 		if line != "":
 			foot.append(line)
-	_locked = Unlocks.locked()
+	_untold = Unlocks.locked()
 	panel.show_table(title, rows, "\n".join(foot))
 
 

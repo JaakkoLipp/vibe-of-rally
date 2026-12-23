@@ -78,3 +78,11 @@ func test_news_names_only_what_is_new() -> void:
 	check(Unlocks.news(before) == "New car: Lanza Cuneo", "one: %s" % Unlocks.news(before))
 	Records.submit_cup_win(1)
 	check(Unlocks.news(before) == "New cars: Lanza Cuneo, Vierwerk S5", "two: %s" % Unlocks.news(before))
+	Records.path = DIR + "/more.cfg"
+	DirAccess.remove_absolute(Records.path)
+	Records.path = Records.path
+	var all := Unlocks.locked()
+	Records.submit_place(&"loop", false, 1, 1)
+	Records.add_trophy(1)
+	Records.submit_cup_win(2)
+	check(Unlocks.news(all).split("\n").size() == 2, "three names take two lines: %s" % Unlocks.news(all))

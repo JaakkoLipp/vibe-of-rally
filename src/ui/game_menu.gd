@@ -177,6 +177,8 @@ func activate() -> void:
 func back() -> void:
 	if not is_open:
 		return
+	# Before anything is saved.
+	_keep_car_open()
 	if page == Page.OPTIONS:
 		Settings.save_file()
 		var from := Page.MAIN if _kind == Kind.MAIN else Page.PAUSE
@@ -427,6 +429,9 @@ func _refresh() -> void:
 	_help.text = now["help"]
 	if now.has("options") and not now["helps"].is_empty():
 		_help.text = now["helps"][_option_index(now["id"], now["options"])]
+	# Start does nothing with a locked car: say why, on the row where it is pressed.
+	if now["id"] == &"start" and row_ids().has(&"car_id") and not Unlocks.is_open(Settings.car_id):
+		_help.text = "Locked. " + Unlocks.how(Settings.car_id)
 	_help.position = Vector3(0.0, -top + 0.062, 0.004)
 	_note.text = note
 	_note.position = Vector3(0.0, -top + 0.145, 0.004)

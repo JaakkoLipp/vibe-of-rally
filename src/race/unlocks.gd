@@ -33,7 +33,7 @@ static func locked() -> Array[StringName]:
 	return Settings.car_ids().filter(func(id: StringName) -> bool: return not is_open(id))
 
 
-## The line that names the cars opened since `before` was locked(), empty if none.
+## Names the cars opened since `before` was locked(), two to a line so that it fits the results. Empty if none.
 static func news(before: Array[StringName]) -> String:
 	var names: PackedStringArray = []
 	for id in before:
@@ -42,7 +42,10 @@ static func news(before: Array[StringName]) -> String:
 			names.append(spec.title)
 	if names.is_empty():
 		return ""
-	return "New car%s: %s" % ["" if names.size() == 1 else "s", ", ".join(names)]
+	var lines: PackedStringArray = []
+	for i in range(0, names.size(), 2):
+		lines.append(", ".join(names.slice(i, i + 2)))
+	return "New car%s: %s" % ["" if names.size() == 1 else "s", ",\n".join(lines)]
 
 
 static func _had_a_podium() -> bool:
