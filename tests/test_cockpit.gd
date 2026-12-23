@@ -67,6 +67,21 @@ func test_layout_fits_a_driver() -> void:
 		check(road <= 6.0, what + ": road seen from %.1f m" % road)
 
 
+## The same for every car as it ships, with its own eye point and body.
+func test_every_car_fits_a_driver() -> void:
+	for id in Settings.car_ids():
+		var spec: CarSpec = load("res://data/cars/%s.tres" % id)
+		var l := Cockpit.layout_for(spec)
+		var shoulder := spec.eye + Vector3(0.18, -0.22, 0.05)
+		check(l.knob_point(Vector2.ZERO).distance_to(shoulder) < 0.62, "%s: knob in reach" % id)
+		check(l.brake_point(0.0).distance_to(shoulder) < 0.62, "%s: handbrake in reach" % id)
+		var shape := Cockpit.cabin(spec)
+		check(shape.sill_y < spec.eye.y, "%s: sill below the eye" % id)
+		check(l.shifter_base.y > shape.floor_y - 0.01, "%s: lever stands on the floor, %.2f" % [id, l.shifter_base.y])
+		var road: float = spec.eye.y * (spec.eye.z - shape.screen_base_z) / (spec.eye.y - shape.sill_y)
+		check(road <= 6.0, "%s: road seen from %.1f m" % [id, road])
+
+
 func test_cabin_has_every_key() -> void:
 	var shape := Cockpit.cabin(_spec(0))
 	for key: String in ["glass_half_width", "sill_y", "roof_y", "pillar_z", "screen_base_z", "screen_top_z",

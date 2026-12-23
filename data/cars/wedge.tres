@@ -36,4 +36,4 @@ cylinders = 6
 sound_growl = 0.6
 sound_pitch = 1.08
 cockpit = 0
-eye = Vector3(-0.36, 1.02, 0.2)
+eye = Vector3(-0.36, 1.035, 0.2)
