@@ -5,12 +5,21 @@ extends RefCounted
 
 enum { CLASSIC, HATCH, RACE }
 const FILL := 0.07
+## What sets one car's interior apart from another on the same design: palette rows swapped, and the name on
+## the wheel's hub. A car without an entry has the design as it is.
+const TRIMS := {
+	&"wedge": {badge = "LANZA", rows = {&"wood_rim": &"black", &"dash_warm": &"fabric_red", &"fabric": &"fabric_red"}},
+	&"lionne": {badge = "502", rows = {&"dash_grey": &"carbon", &"fabric_red": &"fabric_blue"}},
+	&"pleiad": {badge = "B22", rows = {&"fabric_red": &"fabric_blue", &"carbon": &"dash", &"cage": &"rim_gold"}},
+	&"vierwerk": {badge = "S5", rows = {&"fabric_red": &"dash_grey", &"cage": &"switch_red", &"black": &"carbon"}},
+}
 
 var spec: CarSpec
 var layout: CockpitLayout
 var c: Dictionary
 var style := CLASSIC
 var livery := 0
+var trim := {}
 
 ## name -> {frame, radius, full}
 var dials := {}
@@ -46,6 +55,7 @@ func _init(for_spec: CarSpec, for_layout: CockpitLayout, cabin: Dictionary, for_
 	layout = for_layout
 	c = cabin
 	livery = posmod(for_livery, 6)
+	trim = TRIMS.get(spec.id, {})
 	style = clampi(spec.cockpit, 0, 2)
 	half = c.glass_half_width
 	side = half + 0.035
@@ -76,7 +86,7 @@ func accent_row() -> StringName:
 # --- Small tools ----------------------------------------------------------------------------------
 
 func _col(row: StringName, shade := 0.6, occlusion := 1.0, glow := 0.0) -> void:
-	b.paint(row, shade)
+	b.paint(trim.get("rows", {}).get(row, row), shade)
 	b.ao = occlusion
 	# A little fill light, as if bounced round the cabin. Hidden corners get almost none.
 	b.glow = maxf(glow, FILL * occlusion * occlusion)
@@ -1242,7 +1252,8 @@ func wheel_mesh() -> ArrayMesh:
 			b.ring(Vector3(0.0, 0.0, -0.016), 0.036, 0.0045, 20, 6)
 			_col(&"black", 0.8)
 			b.rod(Vector3(0.0, 0.0, -0.018), Vector3(0.0, 0.0, -0.006), 0.032, 0.026, 16)
-			_text("GT", Vector3(0.0, 0.0, -0.0055), 0.016, &"gauge_ivory", 0.8, 0.2)
+			var mark: String = trim.get("badge", "GT")
+			_text(mark, Vector3(0.0, 0.0, -0.0055), 0.016 if mark.length() < 4 else 0.012, &"gauge_ivory", 0.8, 0.2)
 			for k in 6:
 				var a := TAU * k / 6.0 + 0.5
 				_bolt(Vector3(cos(a) * 0.0405, sin(a) * 0.0405, -0.018), Vector3.BACK, 0.0036)
@@ -1260,7 +1271,7 @@ func wheel_mesh() -> ArrayMesh:
 			_box(Vector3(0.14, 0.085, 0.036), Vector3(0.0, -0.014, -0.028), 0.016)
 			_col(&"black", 0.8)
 			_box(Vector3(0.105, 0.056, 0.012), Vector3(0.0, -0.014, -0.008), 0.005)
-			_text("SPORT", Vector3(0.0, -0.014, -0.0015), 0.013, &"text", 0.6, 0.2)
+			_text(trim.get("badge", "SPORT"), Vector3(0.0, -0.014, -0.0015), 0.013, &"text", 0.6, 0.2)
 			_col(accent_row(), 0.6)
 			_box(Vector3(0.105, 0.005, 0.004), Vector3(0.0, -0.048, -0.0085), 0.001)
 		RACE:
@@ -1291,6 +1302,8 @@ func wheel_mesh() -> ArrayMesh:
 				_bolt(Vector3(cos(a) * 0.037, sin(a) * 0.037, -0.062), Vector3.BACK, 0.0048)
 			_col(&"switch_red", 0.65)
 			b.rod(Vector3(0.0, 0.0, -0.062), Vector3(0.0, 0.0, -0.052), 0.02, 0.017, 12)
+			if trim.has("badge"):
+				_text(trim.badge, Vector3(0.0, 0.0, -0.0515), 0.012, &"gauge_ivory", 0.8, 0.3)
 	return _done()
 
 

@@ -82,6 +82,28 @@ func test_every_car_fits_a_driver() -> void:
 		check(road <= 6.0, "%s: road seen from %.1f m" % [id, road])
 
 
+## Cars that share one of the three interiors still look different from the seat.
+func test_every_car_is_trimmed_its_own_way() -> void:
+	var looks := {}
+	var badges := {}
+	for id in Settings.car_ids():
+		var spec: CarSpec = load("res://data/cars/%s.tres" % id)
+		var parts := CockpitParts.new(spec, Cockpit.layout_for(spec), Cockpit.cabin(spec), 0)
+		var still := parts.build().surface_get_arrays(0)
+		var wheel := parts.wheel_mesh().surface_get_arrays(0)
+		check((still[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3 < 26000, "%s: cost" % id)
+		# The palette points used, whatever shape the cabin is.
+		var colours := {}
+		for uv: Vector2 in still[Mesh.ARRAY_TEX_UV]:
+			colours[uv] = true
+		var used := colours.keys()
+		used.sort()
+		looks[hash(used)] = id
+		badges[hash(wheel[Mesh.ARRAY_VERTEX])] = id
+	check(looks.size() == Settings.car_ids().size(), "%d colour schemes for %d cars" % [looks.size(), Settings.car_ids().size()])
+	check(badges.size() == Settings.car_ids().size(), "%d wheels for %d cars" % [badges.size(), Settings.car_ids().size()])
+
+
 func test_cabin_has_every_key() -> void:
 	var shape := Cockpit.cabin(_spec(0))
 	for key: String in ["glass_half_width", "sill_y", "roof_y", "pillar_z", "screen_base_z", "screen_top_z",

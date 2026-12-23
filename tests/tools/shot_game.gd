@@ -26,6 +26,13 @@ func _go() -> void:
 	# Several of these may run at once.
 	Settings.path = "user://shot_settings_%d.cfg" % OS.get_process_id()
 	Settings.reset()
+	# The unlockable cars need records that open them.
+	Records.path = "user://shot_records_%d.cfg" % OS.get_process_id()
+	Records.submit_place(&"loop", false, 1, 1)
+	Records.add_trophy(1)
+	Records.submit_cup_win(1)
+	for track in Settings.track_ids():
+		Records.submit_medal(track, Records.Medal.GOLD)
 	Settings.car_id = StringName(a[0])
 	Settings.winter = a[1] == "winter"
 	Settings.mode = Settings.Mode.TEST_PAD if a[2] == "pad" else Settings.Mode.RACE
