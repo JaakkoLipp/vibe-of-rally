@@ -1,14 +1,33 @@
 class_name CarShapes
-## Builds the meshes of the three car designs: a lofted lower body, a greenhouse and small parts.
+## Builds the meshes of the car designs: a lofted lower body, a greenhouse and small parts.
 ## Everything solid is one-sided towards the outside, so the player's car is invisible from its own cabin
 ## except for what really is outside the windows.
 
 const NUMBERS: Array[int] = [7, 4, 12, 23, 31, 58]
 
+## What sets the designs apart outside their measures. roof_accent: a roof in the second colour. c_width: of the rear
+## pillar. low_accent, mid_accent: the two belts of the side. stripe10, half_accent: stripes on bonnet and tail.
+## wing: the tall or the low one. A design without an entry is the coupe.
+const STYLES := {
+	&"coupe": {mid_accent = true, mid_behind_nose = true, stripe10 = true, roof_stripes = true, mirror_accent = true,
+			roof_scoop = true, c_width = 0.2},
+	&"hatch": {roof_accent = true, low_accent = true, mid_accent = true, black_flares = true, c_width = 0.11},
+	&"turbo": {low_accent = true, half_accent = true, square_flares = true, big_flaps = true, wing = &"tall",
+			vents = true, roof_scoop = true, c_width = 0.14},
+	&"wedge": {low_accent = true, mirror_accent = true, c_width = 0.22},
+	&"lionne": {mid_accent = true, square_flares = true, big_flaps = true, roof_scoop = true, c_width = 0.26},
+	&"pleiad": {wing = &"low", roof_scoop = true, c_width = 0.16},
+	&"vierwerk": {low_accent = true, mid_accent = true, stripe10 = true, roof_stripes = true,
+			square_flares = true, big_flaps = true, wing = &"tall", roof_scoop = true, c_width = 0.24},
+}
+const PLAIN := {roof_accent = false, low_accent = false, mid_accent = false, mid_behind_nose = false, stripe10 = false,
+		half_accent = false, roof_stripes = false, mirror_accent = false, black_flares = false, square_flares = false,
+		big_flaps = false, wing = &"", vents = false, roof_scoop = false, c_width = 0.2}
+
 
 ## Sizes of one design, all taken from the spec so new cars fit without new numbers here.
 static func design(spec: CarSpec) -> Dictionary:
-	var kind := spec.id if spec.id in [&"hatch", &"turbo"] else &"coupe"
+	var kind := spec.id if STYLES.has(spec.id) else &"coupe"
 	var half := spec.body_size * 0.5
 	var eye := spec.eye
 	var d := {
@@ -17,7 +36,25 @@ static func design(spec: CarSpec) -> Dictionary:
 		well_front = spec.track_front * 0.5 - spec.wheel_width * 0.5 - 0.17,
 		well_rear = spec.track_rear * 0.5 - spec.wheel_width * 0.5 - 0.05,
 	}
+	d.merge(PLAIN)
+	d.merge(STYLES[kind], true)
 	match kind:
+		&"wedge":
+			d.merge({inset = 0.06, flare = 0.07, band = 0.07, sill = 0.78, roof = d.H - 0.065, gw = d.W - 0.17,
+					tw = d.W - 0.29, sb = eye.z - 0.92, st = eye.z - 0.28, pz = eye.z + 0.34,
+					rt = eye.z + 0.42, rb = eye.z + 0.62, nose = 0.50, waist = 0.62, stripe = Vector2(0.36, 0.44)})
+		&"lionne":
+			d.merge({inset = 0.08, flare = 0.085, band = 0.08, sill = 0.85, roof = d.H - 0.072, gw = d.W - 0.13,
+					tw = d.W - 0.22, sb = eye.z - 0.88, st = eye.z - 0.36, pz = eye.z + 0.36,
+					rt = d.L - 0.44, rb = d.L - 0.2, nose = 0.62, waist = 0.70, stripe = Vector2(0.42, 0.50)})
+		&"pleiad":
+			d.merge({inset = 0.06, flare = 0.06, band = 0.06, sill = 0.87, roof = d.H - 0.075, gw = d.W - 0.14,
+					tw = d.W - 0.25, sb = eye.z - 0.92, st = eye.z - 0.36, pz = eye.z + 0.36,
+					rt = eye.z + 0.62, rb = eye.z + 1.04, nose = 0.62, waist = 0.72, stripe = Vector2(0.40, 0.48)})
+		&"vierwerk":
+			d.merge({inset = 0.09, flare = 0.095, band = 0.095, sill = 0.87, roof = d.H - 0.07, gw = d.W - 0.16,
+					tw = d.W - 0.25, sb = eye.z - 0.90, st = eye.z - 0.46, pz = eye.z + 0.32,
+					rt = eye.z + 0.56, rb = eye.z + 0.84, nose = 0.68, waist = 0.74, stripe = Vector2(0.50, 0.60)})
 		&"hatch":
 			d.merge({inset = 0.035, flare = 0.028, band = 0.05, sill = 0.85, roof = d.H - 0.07, gw = d.W - 0.095,
 					tw = d.W - 0.165, sb = eye.z - 0.86, st = eye.z - 0.38, pz = eye.z + 0.40,
@@ -43,6 +80,15 @@ static func design(spec: CarSpec) -> Dictionary:
 	match kind:
 		&"hatch":
 			keys.append_array([Vector2(d.L, d.sill - 0.09)])
+		&"wedge":
+			# A wedge: the engine deck stays high to a chopped tail.
+			keys.append_array([Vector2(d.L - 0.12, d.sill + 0.025), Vector2(d.L, d.sill - 0.02)])
+		&"lionne":
+			keys.append_array([Vector2(d.L, d.sill - 0.07)])
+		&"pleiad":
+			keys.append_array([Vector2(d.L - 0.12, d.sill + 0.012), Vector2(d.L, d.sill - 0.08)])
+		&"vierwerk":
+			keys.append_array([Vector2(d.L - 0.1, d.sill + 0.02), Vector2(d.L, d.sill - 0.05)])
 		&"turbo":
 			keys.append_array([Vector2(d.L - 0.1, d.sill + 0.015), Vector2(d.L, d.sill - 0.07)])
 		_:
@@ -171,7 +217,6 @@ static func _skin(d: Dictionary, lod: int, j: int, z: float, livery: int, side: 
 	var name := j
 	if lod == 1:
 		name = [6, 7, 8, 12][mini(j - 4, 3)] if j >= 4 else j
-	var kind: StringName = d.kind
 	var row := paint
 	var from := 0.6
 	var to := 0.6
@@ -181,12 +226,12 @@ static func _skin(d: Dictionary, lod: int, j: int, z: float, livery: int, side: 
 			from = 0.3
 			to = 0.5
 			ao = 0.9
-			if kind != &"coupe" and not arch:
+			if d.low_accent and not arch:
 				row = accent
 		5:
 			from = 0.45
 			to = 0.65
-			if kind != &"turbo" and not arch and not (kind == &"coupe" and z < -d.a):
+			if d.mid_accent and not arch and not (d.mid_behind_nose and z < -d.a):
 				row = accent
 		6:
 			from = 0.55
@@ -204,9 +249,9 @@ static func _skin(d: Dictionary, lod: int, j: int, z: float, livery: int, side: 
 		9, 10, 11:
 			from = 0.62
 			to = 0.62
-			if lod == 0 and name == 10 and kind == &"coupe":
+			if lod == 0 and name == 10 and d.stripe10:
 				row = accent
-			if lod == 0 and name >= 10 and kind == &"turbo" and side > 0.0 and z < d.sb:
+			if lod == 0 and name >= 10 and d.half_accent and side > 0.0 and z < d.sb:
 				row = accent
 		12:
 			from = 0.62
@@ -328,11 +373,11 @@ static func _quad_side(b: MeshBuilder, side: float, lo_front: Vector3, lo_back: 
 static func _greenhouse(b: MeshBuilder, d: Dictionary, lod: int, livery: int, is_player: bool) -> void:
 	var paint := StringName("paint_%d" % livery)
 	var accent := StringName("accent_%d" % livery)
-	var roof_row := accent if d.kind == &"hatch" else paint
+	var roof_row := accent if d.roof_accent else paint
 	var h: float = d.roof - d.sill
 	# Side windows: rows of seal, glass, rail; columns of A pillar, glass, B pillar, glass, C pillar.
 	var ys: Array[float] = [d.sill, d.sill + 0.022, d.roof - 0.035, d.roof]
-	var c_width: float = {&"coupe": 0.2, &"hatch": 0.11, &"turbo": 0.14}[d.kind]
+	var c_width: float = d.c_width
 	for side: float in [-1.0, 1.0]:
 		var cols := []
 		for y in ys:
@@ -408,7 +453,7 @@ static func _greenhouse(b: MeshBuilder, d: Dictionary, lod: int, livery: int, is
 	xs[3] = -w
 	for k in 3:
 		var row := roof_row
-		if d.kind == &"coupe" and k != 1 and lod == 0:
+		if d.roof_stripes and k != 1 and lod == 0:
 			# Carries the twin stripes over the roof.
 			row = paint
 		var y0 := top[0].y + (0.012 if k > 0 else 0.0)
@@ -416,7 +461,7 @@ static func _greenhouse(b: MeshBuilder, d: Dictionary, lod: int, livery: int, is
 		b.paint(row, 0.66)
 		b.quad(Vector3(xs[k], y0, top[0].z), Vector3(xs[k + 1], y1, top[0].z),
 				Vector3(xs[k + 1], y1, top[1].z), Vector3(xs[k], y0, top[1].z))
-	if d.kind == &"coupe" and lod == 0:
+	if d.roof_stripes and lod == 0:
 		b.paint(accent, 0.75)
 		for side: float in [-1.0, 1.0]:
 			var y: float = d.H - 0.009
@@ -444,7 +489,7 @@ static func _greenhouse(b: MeshBuilder, d: Dictionary, lod: int, livery: int, is
 
 
 static func _arch_flares(b: MeshBuilder, d: Dictionary, livery: int) -> void:
-	var row := StringName("paint_%d" % livery) if d.kind != &"hatch" else &"black"
+	var row := StringName("paint_%d" % livery) if not d.black_flares else &"black"
 	for axle: float in [-d.a, d.a]:
 		for side: float in [-1.0, 1.0]:
 			var inner := PackedVector2Array()
@@ -456,7 +501,7 @@ static func _arch_flares(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 				var a := PI * k / 6.0
 				# Boxy arches: square the circle off for the wide car.
 				var square := 1.0
-				if d.kind == &"turbo" and k % 6 != 0:
+				if d.square_flares and k % 6 != 0:
 					square = 1.04
 				inner.append(Vector2(axle + cos(a) * d.Ra, d.R + sin(a) * d.Ra))
 				outer.append(Vector2(axle + cos(a) * ro * square, d.R + sin(a) * ro))
@@ -526,7 +571,7 @@ static func _mirrors(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 		var x: float = d.gw + 0.11
 		b.paint(&"black", 0.55)
 		b.rod(Vector3(side * (d.gw + 0.01), d.sill - 0.01, z), Vector3(side * x, d.sill + 0.045, z), 0.013, 0.013, 4, false, false)
-		b.paint(StringName("accent_%d" % livery if d.kind == &"coupe" else "paint_%d" % livery), 0.65)
+		b.paint(StringName("accent_%d" % livery if d.mirror_accent else "paint_%d" % livery), 0.65)
 		b.box(Vector3(0.145, 0.085, 0.075), Vector3(side * x, d.sill + 0.075, z), 0.022)
 		# The glass looks back at the driver.
 		b.paint(&"glass", 0.85)
@@ -550,7 +595,7 @@ static func _wipers(b: MeshBuilder, d: Dictionary) -> void:
 
 static func _mudflaps(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 	b.place(Vector3.ZERO)
-	var big: bool = d.kind == &"turbo"
+	var big: bool = d.big_flaps
 	for axle: float in [-d.a, d.a]:
 		for side: float in [-1.0, 1.0]:
 			var z: float = axle + d.Ra + (0.045 if big else 0.035)
@@ -832,7 +877,7 @@ static func _slashes(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 static func _roof_parts(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 	# Everything here stands on the roof, so the player's car leaves it out: its undersides would show.
 	b.place(Vector3.ZERO)
-	if d.kind != &"hatch":
+	if d.roof_scoop:
 		b.paint(StringName("paint_%d" % livery), 0.8)
 		b.box(Vector3(0.26, 0.04, 0.2), Vector3(0, d.H - 0.006, d.st + 0.26), 0.016)
 		b.paint(&"black", 0.15)
@@ -858,7 +903,7 @@ static func body_mesh(spec: CarSpec, livery: int, is_player: bool, lod: int) -> 
 	if lod == 0:
 		_mirrors(b, d, livery)
 		_wipers(b, d)
-		if d.kind == &"turbo":
+		if d.vents:
 			_bonnet_vents(b, d)
 		# Seen from the driver's seat everything below the belt would show through the culled shell.
 		if not is_player:
@@ -870,11 +915,14 @@ static func body_mesh(spec: CarSpec, livery: int, is_player: bool, lod: int) -> 
 				&"turbo":
 					_nose_turbo(b, d, livery)
 					_slashes(b, d, livery)
-				_: _nose_coupe(b, d, livery)
+				&"coupe": _nose_coupe(b, d, livery)
+				_: CarShapesExtra.ends(b, d, livery)
 			_common_tail(b, d)
 			_roof_parts(b, d, livery)
-		if d.kind == &"turbo":
+		if d.wing == &"tall":
 			_rear_wing(b, d, livery)
+		# What the driver sees of the new cars over the bonnet and in the mirrors.
+		CarShapesExtra.body_work(b, d, livery, is_player)
 	else:
 		_far_parts(b, d, livery)
 	return b.commit()
@@ -901,15 +949,17 @@ static func _far_parts(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 	b.paint(&"black", 0.6)
 	for z: float in [-d.L + 0.04, d.L - 0.04]:
 		b.box(Vector3(d.W * 1.75, 0.08, 0.08), Vector3(0, 0.32, z))
-	if d.kind == &"turbo":
-		var wing_y: float = d.H - 0.1
+	if d.wing != &"":
+		var wing_y: float = d.H - (0.1 if d.wing == &"tall" else 0.3)
 		var z: float = d.L - 0.17
 		var deck := top_y(d, z)
-		b.paint(StringName("accent_%d" % livery), 0.65)
+		# The same colour as close up: the low wing is painted like the body.
+		b.paint(StringName(("accent_%d" if d.wing == &"tall" else "paint_%d") % livery), 0.65)
 		b.box(Vector3((d.W - 0.13) * 2.0, 0.07, 0.24), Vector3(0, wing_y, z))
 		b.paint(&"black", 0.5)
 		for side: float in [-1.0, 1.0]:
 			b.box(Vector3(0.04, wing_y - deck, 0.09), Vector3(side * (d.W - 0.13) * 0.55, (wing_y + deck) * 0.5, z))
+	CarShapesExtra.far_parts(b, d, livery)
 	b.place(Vector3.ZERO)
 
 
@@ -918,6 +968,10 @@ static func wheel_mesh(spec: CarSpec) -> ArrayMesh:
 	var style: Dictionary = {
 		&"hatch": {spokes = 5, rim = &"rim_white", width = 0.052, hub = &"rim_dark"},
 		&"turbo": {spokes = 6, rim = &"rim_gold", width = 0.04, hub = &"black"},
+		&"wedge": {spokes = 5, rim = &"rim_gold", width = 0.056, hub = &"black"},
+		&"lionne": {spokes = 7, rim = &"rim_white", width = 0.036, hub = &"black"},
+		&"pleiad": {spokes = 5, rim = &"rim_gold", width = 0.03, hub = &"rim_gold"},
+		&"vierwerk": {spokes = 6, rim = &"rim_white", width = 0.062, hub = &"rim_dark"},
 	}.get(spec.id, {spokes = 8, rim = &"alu", width = 0.032, hub = &"rim_dark"})
 	var b := MeshBuilder.new()
 	var radius := spec.wheel_radius

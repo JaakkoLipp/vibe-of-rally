@@ -87,7 +87,37 @@ static func trophies() -> int:
 static func add_trophy(place: int) -> void:
 	if place < 1 or place > 3:
 		return
-	_data["trophies"] = trophies() + 1
+	# Read first: the first read replaces the dictionary that is being written to.
+	var had := trophies()
+	_data["trophies"] = had + 1
+	_save()
+
+
+## The best medal of a track: any car, either season.
+static func medal(track: StringName) -> Medal:
+	var v := _number("medal/%s" % track)
+	return int(v) as Medal if v == Medal.BRONZE or v == Medal.SILVER or v == Medal.GOLD else Medal.NONE
+
+
+## True if this is a better medal than before.
+static func submit_medal(track: StringName, won: Medal) -> bool:
+	if won <= medal(track):
+		return false
+	_data["medal/%s" % track] = int(won)
+	_save()
+	return true
+
+
+## The hardest level a cup was won on, -1 if none was.
+static func cup_won() -> int:
+	var v := _number("cup_won")
+	return int(v) - 1 if v == 1.0 or v == 2.0 or v == 3.0 else -1
+
+
+static func submit_cup_win(level: int) -> void:
+	if level < 0 or level > 2 or level <= cup_won():
+		return
+	_data["cup_won"] = level + 1
 	_save()
 
 

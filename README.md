@@ -10,7 +10,15 @@ AI drivers. It also runs on a flat screen with a keyboard.
 - **Driving school:** wheel, clutch, H-pattern, handbrake turn and reverse, one step at a time. Start here.
 - **Test pad:** open tarmac (or snow in winter) with cones to play on.
 - **Tracks:** Kettle Loop, Skerry Coast and Ember Canyon, each in summer and winter.
-- **Cars:** Tarn 160 (rear-wheel drive), Pika 130 (front-wheel drive) and Fjell T4 (all-wheel drive, sequential gear lever).
+- **Cars:** Tarn 160 (rear-wheel drive), Pika 130 (front-wheel drive) and Fjell T4 (all-wheel drive, sequential gear lever),
+  plus four to unlock. All five opponents drive the car you pick.
+
+| Unlockable car | What it is | How to unlock it |
+|---|---|---|
+| Lanza Cuneo | Rear drive wedge, engine behind you | Finish any race in the top three |
+| Lionne 502 | Small all-wheel drive turbo | Set a bronze lap or better on all three tracks |
+| Pleiad B22 | Planted, forgiving all-wheel drive | Finish a cup in the top three |
+| Vierwerk S5 | 400 hp, wings, sequential lever | Win the cup on Medium or Hard |
 
 **[Download the latest Steam Frame build](https://github.com/JaakkoLipp/vibe-of-rally/releases/latest/download/vibe-of-rally-steam-frame.zip)**
 or the [Linux PC build](https://github.com/JaakkoLipp/vibe-of-rally/releases/latest/download/vibe-of-rally-linux-pc.zip).
@@ -47,8 +55,8 @@ Every push to `main` replaces the `latest` release. With a downloaded build, unz
 - The clutch starts automatic on a flat screen. Press F1 to work it yourself with Shift.
 - With automatic gears, hold the brake at a standstill to reverse.
 - The sign on the dash shows the next corner: 1 is a hairpin, 6 is nearly flat out. The bar is the distance to it.
-- The Tarn 160 and Pika 130 have a five-speed H with reverse at the bottom right. The Fjell T4 has a sequential lever:
-  pull back for up, push forward for down.
+- The Fjell T4 and Vierwerk S5 have a sequential lever: pull back for up, push forward for down. The other cars have a
+  five-speed H with reverse at the bottom right.
 
 ## Frame rate
 

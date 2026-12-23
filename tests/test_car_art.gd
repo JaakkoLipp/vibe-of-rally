@@ -1,19 +1,12 @@
 extends TestCase
 ## The car meshes keep their budgets and measures, the wheels follow the simulation, and only loose ground sprays.
 
-const KINDS: Array[StringName] = [&"coupe", &"hatch", &"turbo"]
+var KINDS: Array[StringName] = Settings.car_ids()
 
 
+## Every car as it ships.
 func _spec(kind: StringName) -> CarSpec:
-	var s: CarSpec = load("res://data/cars/coupe.tres").duplicate()
-	s.id = kind
-	if kind == &"hatch":
-		s.body_size = Vector3(1.58, 1.34, 3.55)
-		s.wheelbase = 2.28
-	elif kind == &"turbo":
-		s.body_size = Vector3(1.76, 1.36, 4.15)
-		s.wheelbase = 2.52
-	return s
+	return load("res://data/cars/%s.tres" % kind).duplicate()
 
 
 func _car(kind: StringName, surface := "gravel") -> Car:
@@ -52,6 +45,16 @@ func test_budgets_and_bounds() -> void:
 			check(box.position.y >= 0.08, "%s bottom above ground %s" % [kind, box])
 			check(box.end.y <= spec.body_size.y + 0.3, "%s height %s" % [kind, box])
 		near(wheel.get_aabb().size.y * 0.5, spec.wheel_radius, 0.012, "wheel radius")
+
+
+## No car is another one in a different file: each has a shape of its own.
+func test_every_car_has_its_own_shape() -> void:
+	var seen := {}
+	for kind in KINDS:
+		var points: PackedVector3Array = CarBody.body_mesh(_spec(kind), 0, false, 0).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		check(CarShapes.design(_spec(kind)).kind == kind, "%s is drawn as itself" % kind)
+		seen[hash(points)] = kind
+	check(seen.size() == KINDS.size(), "%d shapes for %d cars" % [seen.size(), KINDS.size()])
 
 
 func test_all_liveries_build() -> void:

@@ -162,9 +162,14 @@ sample is snow.
 | File | Format | Written by | Notes |
 |---|---|---|---|
 | `settings.cfg` | ConfigFile, section `settings` | `Settings.save_file()` | Keys in `Settings.KEYS`. Written when the menu closes and on quit. |
-| `records.cfg` | JSON (despite the extension) | `Records` | Best lap per track, season and car; best finish per track, season and level; trophies. |
+| `records.cfg` | JSON (despite the extension) | `Records` | Best lap per track, season and car; best finish per track, season and level; trophies; best medal per track; hardest cup level won. |
 | `cup.cfg` | JSON | `Cup.save()` | The cup in progress: car, skill, and the finishing order of each race. Deleted when its standings are closed. |
 | `ghosts/<track>_<summer or winter>_<car>.ghost` | Binary, with a magic number, version and digest | `GameWorld.keep_ghost` | The best time-trial lap. `GhostLap.load_from` returns null for a damaged or old file. |
+
+`Unlocks` (`src/race/unlocks.gd`) says which cars are open. It works that out from `Records` and saves nothing itself.
+A car with no rule in `Unlocks.HOW` is open. `GameMenu` marks locked cars and will not start one, and `main.gd` names
+a car when a lap or a finish opens it. A new car needs a file in `data/cars`, a style and measures in
+`CarShapes.design` (its parts in `car_shapes_extra.gd`) and, to differ from the seat, an entry in `CockpitParts.TRIMS`.
 
 Every JSON and ghost write goes to a `.tmp` file first and is then renamed (`Records.write_atomic`).
 `Settings.path`, `Records.path`, `Cup.path` and `GameWorld.ghost_dir` are static, so tests point them elsewhere.

@@ -10,7 +10,8 @@ func _engine(car: String) -> EngineModel:
 
 
 func test_peak_power() -> void:
-	for pair in [["coupe", 160.0], ["hatch", 130.0], ["turbo", 300.0]]:
+	for pair in [["coupe", 160.0], ["hatch", 130.0], ["turbo", 300.0], ["wedge", 239.0], ["lionne", 246.0],
+			["pleiad", 274.0], ["vierwerk", 411.0]]:
 		if not ResourceLoader.exists("res://data/cars/%s.tres" % pair[0]):
 			continue
 		var e := _engine(pair[0])

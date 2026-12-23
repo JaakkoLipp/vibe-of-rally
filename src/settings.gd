@@ -9,7 +9,7 @@ const CAR_DIR := "res://data/cars"
 const TRACK_DIR := "res://data/tracks"
 const STEERING_RANGES: Array[int] = [360, 540, 720, 900]
 const REFRESH_RATES: Array[int] = [120, 90]
-const CAR_ORDER: Array[StringName] = [&"coupe", &"hatch", &"turbo"]
+const CAR_ORDER: Array[StringName] = [&"coupe", &"hatch", &"turbo", &"wedge", &"lionne", &"pleiad", &"vierwerk"]
 const TRACK_ORDER: Array[StringName] = [&"loop", &"coast", &"canyon"]
 const KEYS: Array[StringName] = [&"grip_toggle", &"auto_clutch", &"steering_range", &"refresh_rate",
 		&"image_mode", &"readout", &"volume", &"car_id", &"winter", &"level", &"mode", &"auto_gears", &"music",

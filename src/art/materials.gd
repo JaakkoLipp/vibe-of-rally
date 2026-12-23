@@ -48,8 +48,9 @@ static func car_shadow() -> ShaderMaterial:
 
 static func sky() -> ShaderMaterial:
 	var m := _shared("sky")
-	# Drawn last of the solid things, so that only the sky one can see is shaded.
-	m.render_priority = 100
+	# It writes no depth, so it is drawn with the see-through things: after all solid ones, so that only the sky one
+	# can see is shaded, and before every other see-through one, or it would paint over menus seen against it.
+	m.render_priority = -100
 	return m
 
 

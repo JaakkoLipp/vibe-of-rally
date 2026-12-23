@@ -43,6 +43,8 @@ var _rows: Array[Dictionary] = []
 var _cars: Array[StringName] = []
 var _car_titles: PackedStringArray = []
 var _car_blurbs: PackedStringArray = []
+## The car to go back to when the page is left with a locked one showing.
+var _open_car := &"coupe"
 var _tracks: Array[StringName] = []
 var _track_titles: PackedStringArray = []
 var _track_blurbs: PackedStringArray = []
@@ -94,8 +96,13 @@ func open(kind: Kind) -> void:
 	_car_blurbs.clear()
 	for id in _cars:
 		var spec := load("%s/%s.tres" % [Settings.CAR_DIR, id]) as CarSpec
-		_car_titles.append(spec.title if spec != null and spec.title != "" else String(id).capitalize())
-		_car_blurbs.append(spec.blurb if spec != null else "")
+		var title := spec.title if spec != null and spec.title != "" else String(id).capitalize()
+		if Unlocks.is_open(id):
+			_car_titles.append(title)
+			_car_blurbs.append(spec.blurb if spec != null else "")
+		else:
+			_car_titles.append(title + " (locked)")
+			_car_blurbs.append("Locked. " + Unlocks.how(id))
 	_tracks = Settings.track_ids()
 	_track_titles.clear()
 	_track_blurbs.clear()
@@ -124,6 +131,7 @@ func close() -> void:
 		return
 	is_open = false
 	visible = false
+	_keep_car_open()
 	Settings.save_file()
 
 
@@ -156,6 +164,8 @@ func activate() -> void:
 		&"back":
 			back()
 		_:
+			if id == &"start" and not Unlocks.is_open(Settings.car_id):
+				return
 			if id == &"school":
 				Settings.mode = Settings.Mode.SCHOOL
 			if id == &"start" or id == &"school":
@@ -167,6 +177,8 @@ func activate() -> void:
 func back() -> void:
 	if not is_open:
 		return
+	# Before anything is saved.
+	_keep_car_open()
 	if page == Page.OPTIONS:
 		Settings.save_file()
 		var from := Page.MAIN if _kind == Kind.MAIN else Page.PAUSE
@@ -257,7 +269,16 @@ func _option_index(id: StringName, options: Array) -> int:
 	return clampi(roundi(float(now) * 10.0), 0, 10)
 
 
+## A locked car can be looked at, never driven.
+func _keep_car_open() -> void:
+	if Unlocks.is_open(Settings.car_id):
+		_open_car = Settings.car_id
+	else:
+		Settings.car_id = _open_car
+
+
 func _show_page(which: Page) -> void:
+	_keep_car_open()
 	page = which
 	var mode := Settings.mode
 	match which:
@@ -408,6 +429,9 @@ func _refresh() -> void:
 	_help.text = now["help"]
 	if now.has("options") and not now["helps"].is_empty():
 		_help.text = now["helps"][_option_index(now["id"], now["options"])]
+	# Start does nothing with a locked car: say why, on the row where it is pressed.
+	if now["id"] == &"start" and row_ids().has(&"car_id") and not Unlocks.is_open(Settings.car_id):
+		_help.text = "Locked. " + Unlocks.how(Settings.car_id)
 	_help.position = Vector3(0.0, -top + 0.062, 0.004)
 	_note.text = note
 	_note.position = Vector3(0.0, -top + 0.145, 0.004)
