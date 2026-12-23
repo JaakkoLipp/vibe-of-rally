@@ -37,6 +37,8 @@ var _record := 0.0
 ## Finishing order of the last cup race, for the points it gave.
 var _last_order: PackedStringArray = []
 var _medal_times: PackedFloat32Array = []
+## Cars still locked when the event started, less the ones already announced.
+var _locked: Array[StringName] = []
 var _board: PackedStringArray = ["", "", ""]
 var _board_clock := 0.0
 
@@ -45,6 +47,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var first_time := not FileAccess.file_exists(Settings.path)
 	Settings.load_file()
+	# A car the records no longer open, after they were lost or changed by hand.
+	if not Unlocks.is_open(Settings.car_id):
+		Settings.car_id = &"coupe"
 	for node: Node in [session, sounds, music, world]:
 		add_child(node)
 	vr = session.start()
@@ -149,6 +154,9 @@ func _connect_race() -> void:
 	world.feed.wrong_way.connect(_on_wrong_way)
 	world.feed.fastest_lap.connect(_on_fastest)
 	_medal_times = Records.medal_times(world.line)
+	# A best lap from before medals were kept counts too.
+	var best := Records.best_lap(world.track_id, world.winter, world.car_id)
+	Records.submit_medal(world.track_id, Records.medal_for(best, _medal_times))
 
 
 func _event_name() -> String:
@@ -192,6 +200,7 @@ func _start() -> void:
 		await _build()
 	# The menu may have switched the ghost on or off since the world was built.
 	world.load_ghost()
+	_locked = Unlocks.locked()
 	_show(Screen.DRIVE)
 	_pause(false)
 	if world.race != null:
@@ -408,6 +417,9 @@ func _on_splash(i: int) -> void:
 
 func _on_lap(number: int, time: float) -> void:
 	var record := Records.submit_lap(world.track_id, world.winter, world.car_id, time)
+	var medal := Records.medal_for(time, _medal_times)
+	Records.submit_medal(world.track_id, medal)
+	var unlocked := Unlocks.news(_locked)
 	var fastest := _lap_fastest
 	var delta := _lap_delta
 	_lap_fastest = false
@@ -423,6 +435,8 @@ func _on_lap(number: int, time: float) -> void:
 			news.append("Fastest lap")
 		if record:
 			news.append("New record")
+		if unlocked != "":
+			news.append(unlocked)
 		var good := not news.is_empty()
 		if number == GameWorld.LAPS - 1:
 			news.insert(0, clock(time))
@@ -432,7 +446,6 @@ func _on_lap(number: int, time: float) -> void:
 		return
 	var lap := world.recorder.finish(time)
 	world.recorder.start(world.race.timers[0].lap_time)
-	var medal := Records.medal_for(time, _medal_times)
 	var lines: PackedStringArray = []
 	var first := "New best" if record else ""
 	if is_finite(delta):
@@ -445,7 +458,11 @@ func _on_lap(number: int, time: float) -> void:
 		var next := int(medal) + 1
 		text += "%s needs %s" % [MEDAL_NAMES[next], clock(_medal_times[3 - next])]
 	lines.append(text.trim_suffix(". "))
-	_say(clock(time), "\n".join(lines), 3.0, GOOD if record else GameMenu.TEXT, 2)
+	if unlocked != "":
+		# Once: the next lap is just a lap again.
+		lines.append(unlocked)
+		_locked = Unlocks.locked()
+	_say(clock(time), "\n".join(lines), 3.0, GOOD if record or unlocked != "" else GameMenu.TEXT, 2)
 	if record:
 		sounds.confirm()
 		world.ambience.cheer(0.5)
@@ -476,6 +493,8 @@ func _on_over() -> void:
 		# Awarded with the flag, so leaving now cannot lose it.
 		if cup.is_over():
 			Records.add_trophy(_cup_place())
+			if _cup_place() == 1:
+				Records.submit_cup_win(cup.level)
 	if place <= 3:
 		_celebrate(1.0 if place == 1 else 0.7)
 	else:
@@ -488,7 +507,12 @@ func _on_over() -> void:
 	elif best_place and place > 1:
 		news = "Your best finish here"
 	var title: String = "You win!" if place == 1 else "P%d" % place
-	panel.show_table(title, rows, _continue_text() if news == "" else news + "\n" + _continue_text())
+	var foot: PackedStringArray = []
+	for line: String in [news, Unlocks.news(_locked), _continue_text()]:
+		if line != "":
+			foot.append(line)
+	_locked = Unlocks.locked()
+	panel.show_table(title, rows, "\n".join(foot))
 
 
 func _cup_place() -> int:

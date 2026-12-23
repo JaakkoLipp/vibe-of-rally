@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="CarSpec" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/sim/car_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"lionne"
+title = "Lionne 502"
+blurb = "A little hatch with a turbo behind the seats. It darts where you look."
+mass = 920.0
+inertia = Vector3(1100, 1220, 345)
+com_height = 0.42
+front_weight = 0.46
+wheelbase = 2.5
+track_front = 1.44
+track_rear = 1.44
+body_size = Vector3(1.7, 1.33, 3.8)
+torque_curve = PackedVector2Array(0, 50, 1500, 130, 2500, 205, 3500, 262, 4500, 288, 5500, 290, 6500, 270, 7400, 232, 8400, 110)
+redline = 7400.0
+off_boost = 0.66
+spool_time = 0.42
+drive = 2
+front_torque = 0.34
+gears = PackedFloat32Array(3.0, 1.95, 1.43, 1.12, 0.92)
+final_drive = 4.15
+centre_lock = 0.1
+diff_lock = 0.2
+shift_time = 0.18
+wheel_radius = 0.295
+tire_grip = 1.0
+brake_torque = 4400.0
+brake_front = 0.66
+spring_front = 29000.0
+spring_rear = 29000.0
+arb_front = 14500.0
+arb_rear = 6500.0
+downforce_area = 0.3
+sound_growl = 0.45
+sound_pitch = 1.12
+cockpit = 1

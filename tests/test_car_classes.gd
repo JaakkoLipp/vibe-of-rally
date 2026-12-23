@@ -63,11 +63,10 @@ func test_turbo_boost_falls_off() -> void:
 
 
 func test_cars_differ_in_redline_and_gears() -> void:
-	var cars := ["coupe", "hatch", "turbo"]
 	var specs := {}
-	for c in cars:
-		if ResourceLoader.exists("res://data/cars/%s.tres" % c):
-			specs[c] = load("res://data/cars/%s.tres" % c)
+	for c in Settings.car_ids():
+		specs[String(c)] = load("res://data/cars/%s.tres" % c)
+	check(specs.size() == 7, "seven cars, found %d" % specs.size())
 	check(specs.has("hatch") and specs.has("turbo"), "hatch and turbo data files load")
 	for a in specs:
 		for b in specs:

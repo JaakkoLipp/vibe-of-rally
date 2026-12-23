@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="CarSpec" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/sim/car_spec.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"wedge"
+title = "Lanza Cuneo"
+blurb = "A wedge with its V6 behind your shoulders. It swings round if you let it."
+mass = 960.0
+inertia = Vector3(1050, 1180, 360)
+com_height = 0.43
+front_weight = 0.43
+wheelbase = 2.19
+track_front = 1.44
+track_rear = 1.46
+body_size = Vector3(1.75, 1.2, 3.7)
+torque_curve = PackedVector2Array(0, 70, 1000, 130, 2000, 180, 3000, 218, 4000, 245, 5000, 262, 6000, 260, 7000, 243, 7800, 210, 8800, 100)
+idle_rpm = 1100.0
+redline = 7800.0
+engine_inertia = 0.13
+gears = PackedFloat32Array(3.05, 2.0, 1.48, 1.17, 0.95)
+final_drive = 3.95
+diff_preload = 70.0
+diff_lock = 0.45
+shift_time = 0.2
+wheel_width = 0.205
+tire_grip = 1.02
+brake_torque = 4100.0
+brake_front = 0.6
+spring_front = 30000.0
+spring_rear = 33000.0
+arb_front = 16000.0
+arb_rear = 5000.0
+cylinders = 6
+sound_growl = 0.6
+sound_pitch = 1.08
+cockpit = 0
+eye = Vector3(-0.36, 1.02, 0.2)
