@@ -77,6 +77,9 @@ func test_every_car_fits_a_driver() -> void:
 		check(l.brake_point(0.0).distance_to(shoulder) < 0.62, "%s: handbrake in reach" % id)
 		var shape := Cockpit.cabin(spec)
 		check(shape.sill_y < spec.eye.y, "%s: sill below the eye" % id)
+		# The H gate lies 15 cm up the lever; the tunnel under it is 16 cm high.
+		if spec.lever == CarSpec.Lever.H_PATTERN:
+			check(l.shifter_base.y + 0.15 > shape.floor_y + 0.164, "%s: gate plate clear of the tunnel" % id)
 		check(l.shifter_base.y > shape.floor_y - 0.01, "%s: lever stands on the floor, %.2f" % [id, l.shifter_base.y])
 		var road: float = spec.eye.y * (spec.eye.z - shape.screen_base_z) / (spec.eye.y - shape.sill_y)
 		check(road <= 6.0, "%s: road seen from %.1f m" % [id, road])
@@ -102,6 +105,27 @@ func test_every_car_is_trimmed_its_own_way() -> void:
 		badges[hash(wheel[Mesh.ARRAY_VERTEX])] = id
 	check(looks.size() == Settings.car_ids().size(), "%d colour schemes for %d cars" % [looks.size(), Settings.car_ids().size()])
 	check(badges.size() == Settings.car_ids().size(), "%d wheels for %d cars" % [badges.size(), Settings.car_ids().size()])
+
+
+## The name on the race wheel's hub is in front of everything that stays put.
+func test_the_badge_can_be_read() -> void:
+	for id in Settings.car_ids():
+		var spec: CarSpec = load("res://data/cars/%s.tres" % id)
+		if spec.cockpit != CockpitParts.RACE:
+			continue
+		var l := Cockpit.layout_for(spec)
+		var arrays := CockpitParts.new(spec, l, Cockpit.cabin(spec), 0).build().surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var hidden := 0
+		for x: float in [-0.012, 0.0, 0.012]:
+			var badge := l.wheel_centre + l.wheel_basis() * Vector3(x, 0.0, -0.0515)
+			for i in range(0, index.size(), 3):
+				if Geometry3D.segment_intersects_triangle(spec.eye, badge, points[index[i]], points[index[i + 1]],
+						points[index[i + 2]]) != null:
+					hidden += 1
+					break
+		check(hidden == 0, "%s: badge hidden at %d of 3 points" % [id, hidden])
 
 
 func test_cabin_has_every_key() -> void:

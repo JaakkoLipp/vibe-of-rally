@@ -17,7 +17,7 @@ const STYLES := {
 	&"wedge": {low_accent = true, mirror_accent = true, c_width = 0.22},
 	&"lionne": {mid_accent = true, square_flares = true, big_flaps = true, roof_scoop = true, c_width = 0.26},
 	&"pleiad": {wing = &"low", roof_scoop = true, c_width = 0.16},
-	&"vierwerk": {roof_accent = true, low_accent = true, mid_accent = true, stripe10 = true, roof_stripes = true,
+	&"vierwerk": {low_accent = true, mid_accent = true, stripe10 = true, roof_stripes = true,
 			square_flares = true, big_flaps = true, wing = &"tall", roof_scoop = true, c_width = 0.24},
 }
 const PLAIN := {roof_accent = false, low_accent = false, mid_accent = false, mid_behind_nose = false, stripe10 = false,
@@ -953,11 +953,13 @@ static func _far_parts(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 		var wing_y: float = d.H - (0.1 if d.wing == &"tall" else 0.3)
 		var z: float = d.L - 0.17
 		var deck := top_y(d, z)
-		b.paint(StringName("accent_%d" % livery), 0.65)
+		# The same colour as close up: the low wing is painted like the body.
+		b.paint(StringName(("accent_%d" if d.wing == &"tall" else "paint_%d") % livery), 0.65)
 		b.box(Vector3((d.W - 0.13) * 2.0, 0.07, 0.24), Vector3(0, wing_y, z))
 		b.paint(&"black", 0.5)
 		for side: float in [-1.0, 1.0]:
 			b.box(Vector3(0.04, wing_y - deck, 0.09), Vector3(side * (d.W - 0.13) * 0.55, (wing_y + deck) * 0.5, z))
+	CarShapesExtra.far_parts(b, d, livery)
 	b.place(Vector3.ZERO)
 
 

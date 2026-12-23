@@ -591,7 +591,8 @@ func _column() -> void:
 	b.xf = Transform3D(layout.wheel_basis(), wheel)
 	var shell: StringName = &"black" if style != HATCH else &"dash_grey"
 	_col(&"alu", 0.2, 0.45)
-	b.rod(Vector3(0.0, 0.0, -0.04), Vector3(0.0, 0.0, -0.24), 0.018, 0.018, 8)
+	# The race wheel is dished: the column ends inside its hub, or it would stand in front of the badge.
+	b.rod(Vector3(0.0, 0.0, -0.066 if style == RACE else -0.04), Vector3(0.0, 0.0, -0.24), 0.018, 0.018, 8)
 	_col(shell, 0.45, 0.5)
 	if style == RACE:
 		b.rod(Vector3(0.0, 0.0, -0.11), Vector3(0.0, 0.0, -0.2), 0.03, 0.036, 10)

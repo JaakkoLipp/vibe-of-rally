@@ -89,13 +89,30 @@ static func body_work(b: MeshBuilder, d: Dictionary, livery: int, is_player: boo
 	b.place(Vector3.ZERO)
 
 
-static func _bumpers(b: MeshBuilder, d: Dictionary, row: StringName, y: float, height: float) -> void:
+## What would be missed from the simple body when it takes over at a distance.
+static func far_parts(b: MeshBuilder, d: Dictionary, livery: int) -> void:
+	b.place(Vector3.ZERO)
+	match d.kind:
+		&"wedge":
+			b.paint(StringName("accent_%d" % livery), 0.7)
+			b.box(Vector3(d.W * 1.75, 0.05, 0.14), Vector3(0, CarShapes.top_y(d, d.L - 0.1) + 0.04, d.L - 0.1))
+			CarShapes._face_back(b, d.L - 0.015)
+			b.paint(&"black", 0.25)
+			CarShapes._plate(b, Vector3(0, 0.6, 0), d.W * 1.5, 0.18, 0.0)
+		&"lionne":
+			b.paint(StringName("accent_%d" % livery), 0.6)
+			b.box(Vector3(d.tw * 2.05, 0.04, 0.24), Vector3(0, d.H - 0.02, d.rt + 0.06))
+	b.place(Vector3.ZERO)
+
+
+## The rear bumper sits higher on some, so that the exhaust and the tow ring stay in sight below it.
+static func _bumpers(b: MeshBuilder, d: Dictionary, row: StringName, y: float, height: float, rear := 0.0) -> void:
 	b.place(Vector3.ZERO)
 	b.paint(row, 0.6)
 	var front: float = CarShapes.side_x(d, -d.L + 0.03) - 0.045
 	var back: float = CarShapes.side_x(d, d.L - 0.03) - 0.045
 	b.box(Vector3(front * 2.0 + 0.1, height, 0.085), Vector3(0, y, -d.L + 0.028), 0.026)
-	b.box(Vector3(back * 2.0 + 0.1, height, 0.085), Vector3(0, y, d.L - 0.028), 0.026)
+	b.box(Vector3(back * 2.0 + 0.1, height, 0.085), Vector3(0, rear if rear > 0.0 else y, d.L - 0.028), 0.026)
 
 
 static func _name_plate(b: MeshBuilder, d: Dictionary, name: String, y: float, plate: StringName, ink: StringName) -> void:
@@ -126,7 +143,7 @@ static func _wedge_ends(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 		CarShapes._lamp(b, &"lamp", 0.8, 0.6)
 		CarShapes._round(b, Vector3(x, 0.36, 0), 0.052, 0.0, 10)
 		b.glow = 0.0
-	_bumpers(b, d, &"black", 0.265, 0.06)
+	_bumpers(b, d, &"black", 0.265, 0.06, 0.37)
 	var zb: float = d.L - 0.03
 	var wb: float = CarShapes.side_x(d, zb) - 0.045
 	CarShapes._face_back(b, zb + 0.008)
@@ -138,7 +155,7 @@ static func _wedge_ends(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 			CarShapes._lamp(b, &"lamp_red" if k == 0 else &"lamp_amber", 0.6, 0.45)
 			CarShapes._round(b, Vector3(side * (wb - 0.14 - k * 0.15), 0.6, 0), 0.062, 0.012, 10)
 			b.glow = 0.0
-	_name_plate(b, d, "LANZA", 0.43, &"gauge_ivory", &"ink")
+	_name_plate(b, d, "LANZA", 0.455, &"gauge_ivory", &"ink")
 
 
 ## Square lamps in a narrow grille, a dark scoop ahead of each rear wheel, upright tail lamps.
@@ -155,18 +172,18 @@ static func _lionne_ends(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 		b.glow = 0.0
 		CarShapes._face_front(b, zf - 0.03)
 		CarShapes._lamp(b, &"lamp", 0.9, 0.7)
-		CarShapes._round(b, Vector3(side * 0.16, 0.37, 0), 0.06, 0.02, 8)
+		CarShapes._round(b, Vector3(side * 0.16, 0.41, 0), 0.048, 0.02, 8)
 		b.glow = 0.0
 		# The scoop that feeds the engine.
-		var z: float = d.a - d.Ra - d.band - 0.14
+		var z: float = d.a - d.Ra - d.band - 0.062
 		CarShapes._face_side(b, side, CarShapes.side_x(d, z) + 0.012)
 		b.paint(&"black", 0.2)
-		CarShapes._plate(b, Vector3(-side * z, 0.55, 0), 0.22, 0.2, 0.02, 0.05)
+		CarShapes._plate(b, Vector3(-side * z, 0.55, 0), 0.1, 0.2, 0.02, 0.03)
 		b.paint(StringName("accent_%d" % livery), 0.6)
 		CarShapes._face_side(b, side, CarShapes.side_x(d, z) + 0.016)
 		for k in 3:
-			CarShapes._plate(b, Vector3(-side * z, 0.49 + k * 0.06, 0), 0.19, 0.012, 0.0)
-	_bumpers(b, d, &"black", 0.31, 0.1)
+			CarShapes._plate(b, Vector3(-side * z, 0.49 + k * 0.06, 0), 0.085, 0.012, 0.0)
+	_bumpers(b, d, &"black", 0.31, 0.1, 0.38)
 	var zb: float = d.L - 0.03
 	var wb: float = CarShapes.side_x(d, zb) - 0.045
 	CarShapes._face_back(b, zb + 0.01)
@@ -194,16 +211,20 @@ static func _pleiad_ends(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 		b.glow = 0.0
 		CarShapes._face_front(b, zf - 0.035)
 		CarShapes._lamp(b, &"lamp_amber", 0.8, 0.55)
-		CarShapes._round(b, Vector3(side * (w - 0.14), 0.325, 0), 0.07, 0.025, 10)
+		CarShapes._round(b, Vector3(side * (w - 0.14), 0.37, 0), 0.06, 0.025, 10)
 		b.glow = 0.0
 	CarShapes._face_front(b, zf - 0.014)
 	b.paint(&"black", 0.2)
 	CarShapes._plate(b, Vector3(0, 0.51, 0), 0.34, 0.085, 0.01, 0.02)
 	CarShapes._plate(b, Vector3(0, 0.34, 0), 0.62, 0.13, 0.01, 0.04)
-	_bumpers(b, d, StringName("paint_%d" % livery), 0.25, 0.09)
+	_bumpers(b, d, StringName("paint_%d" % livery), 0.25, 0.09, 0.37)
 	var zb: float = d.L - 0.03
 	var wb: float = CarShapes.side_x(d, zb) - 0.045
 	for side: float in [-1.0, 1.0]:
+		# A dark surround, or red lamps vanish on red paint.
+		CarShapes._face_back(b, zb + 0.012)
+		b.paint(&"black", 0.3)
+		CarShapes._plate(b, Vector3(side * (wb - 0.15), 0.64, 0), 0.29, 0.155, 0.006, 0.05)
 		CarShapes._face_back(b, zb + 0.02)
 		CarShapes._lamp(b, &"lamp_red", 0.65, 0.45)
 		CarShapes._plate(b, Vector3(side * (wb - 0.15), 0.64, 0), 0.25, 0.12, 0.014, 0.04)
@@ -237,6 +258,9 @@ static func _vierwerk_ends(b: MeshBuilder, d: Dictionary, livery: int) -> void:
 	_bumpers(b, d, &"black", 0.37, 0.11)
 	var zb: float = d.L - 0.03
 	var wb: float = CarShapes.side_x(d, zb) - 0.045
+	CarShapes._face_back(b, zb + 0.006)
+	b.paint(&"black", 0.3)
+	CarShapes._plate(b, Vector3(0, 0.66, 0), wb * 2.0, 0.21, 0.006, 0.025)
 	CarShapes._face_back(b, zb + 0.012)
 	b.paint(&"lamp_red", 0.35)
 	CarShapes._plate(b, Vector3(0, 0.66, 0), wb * 2.0 - 0.04, 0.17, 0.012, 0.02)
